@@ -84,6 +84,22 @@ Chosen: height field, plus the existing spray.
 [Roadarium](https://discourse.threejs.org/t/roadarium-drive-the-real-streets-of-119-cities-in-your-browser/95169)
 show the idea works. No code was taken from either.
 
+## E36 model
+
+Looked for a finished, free model. The good ones are on Sketchfab. The build machine cannot reach
+the site, and downloads need an account. Licences below come from credits files and search
+summaries, not from the pages: check the page before use.
+
+| Model | Licence | Note |
+|---|---|---|
+| [E36 M3, Martin Trafas](https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac) | CC BY 4.0 | First choice |
+| [3-Series e36 Street, Black Snow](https://sketchfab.com/3d-models/bmw-3-series-e36-street-13d0a12ecda04317b96ce1e618300412) | CC BY 4.0 | |
+| [3 Series Sedan E36, Merc_TV](https://sketchfab.com/3d-models/bmw-3-series-sedan-e36-1990-1999-5219e3bee5984350a8efd38dbc2675a6) | CC BY | Right body type |
+| [E36 sedan, Quore](https://sketchfab.com/3d-models/bmw-e36-sedan-0b911a44855b46d78c462e2a428d7d96) | non-commercial | Not used |
+
+Chosen for now: own model by script. Badges are trade marks and stay off it. A CC BY model needs
+the maker's name in the credits from the first public day, not at the end.
+
 ## Winter grip
 
 Search summaries give about 0.4 for winter tyres on packed snow

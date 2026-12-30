@@ -3,10 +3,12 @@
 Open-world winter driving in the browser, on a map of the real Tallinn.
 Streets, houses, trees, street lamps and bridges come from open geodata.
 
-**State:** early MVP. One region (city centre, 6.7 × 5.4 km), one car.
+**State:** early MVP. One region (city centre, 6.7 × 5.4 km), one drivable car (an E36 saloon), 3,400 parked ones.
 
-![Before and after](docs/before-after.jpg)
-![Car in a snowbank](docs/snowbank.jpg)
+![E36 by day, at dusk, at night and from the driver's seat](docs/winter-beater.jpg)
+![Before and after](docs/before-after-2.jpg)
+
+Older pictures: [street scene](docs/before-after.jpg), [snowbank](docs/snowbank.jpg).
 
 ## Run
 
@@ -25,7 +27,12 @@ Open http://localhost:5173. Add `?q=low`, `?q=medium` or `?q=high` for quality.
 | Space | handbrake |
 | R | back to the last good spot |
 | T | next start place |
-| C / P / F3 / H | camera / pause / numbers / help |
+| E / Q | gear up / down |
+| G | automatic or manual gears |
+| Shift | clutch (hold; let go fast to kick the tail out) |
+| L / B / M | lights / horn / sound on or off |
+| N | next time of day: afternoon, blue hour, night, snowfall, morning |
+| C / P / F3 / H | camera (4 views, one from the seat) / pause / numbers / help |
 
 Keys are read by position, so any keyboard layout works.
 
@@ -46,6 +53,14 @@ python tools/map/build.py kesklinn
 
 The geoportal may refuse the script. Then it prints the link to fetch by hand.
 Details: [tools/map/README.md](tools/map/README.md).
+
+Rebuild the cars (own models, cut by script, no downloads):
+
+```bash
+pip install -r tools/car/requirements.txt
+python tools/car/build.py     # the E36
+python tools/car/fleet.py     # parked cars
+```
 
 ## Docs
 

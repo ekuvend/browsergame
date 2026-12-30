@@ -18,10 +18,12 @@ open geodata ──> tools/map (Python, offline) ──> public/world (chunks)
 | `src/vehicle` | car simulation, tyre, drivetrain, view; `specs/` = one file per car |
 | `src/camera`, `src/input`, `src/ui`, `src/debug` | what the names say |
 | `src/render` | light, sky, snowfall, materials, quality governor |
+| `src/audio` | engine synth in a worklet, tyre, wind and impact sound |
 | `src/fx` | tyre tracks, snow spray |
 | `src/assets` | shared prop meshes |
 | `src/config` | quality levels, surfaces, start places |
 | `tools/map` | geodata to chunks |
+| `tools/car` | car models made by script |
 | `tools/bench` | speed measurement, visual inspection |
 
 There is no mission folder yet. Missions should live in `src/mission`, listen
@@ -81,18 +83,40 @@ Assists for on/off keys (`selfAlign`, `spinAssist`, `yawAssist`) are per-car num
 
 **No floating origin.** 32-bit floats give about 1 mm at 15 km. All of Tallinn fits.
 
+**Cars are made by script.** `tools/car/e36.py` carves the E36 as a solid from its outlines,
+cuts panel gaps, glass and lamps, then bakes shade per vertex into `public/cars/e36.glb`.
+Materials get their look in `CarModel.ts` by name, so another GLB with the same
+part names drops in. `fleet.py` makes five plain bodies in two levels of detail.
+
+**Drivetrain is a chain.** Engine with its own inertia, clutch that slips, gearbox, differential,
+wheels (`Drivetrain.ts`). Numbers are in `specs/e36.ts`.
+
+**Sound follows the engine, not a sample.** `EngineSynth` fires six cylinders in order from
+rpm and load. Nothing to license, and every rpm sounds different.
+
+**Light in two ways.** Medium and high render to an HDR target; `PostPipeline` adds occlusion,
+road reflections, bloom, fog and tone mapping. The target's alpha says how wet a pixel is.
+Low draws straight to the screen, so its materials must not write alpha.
+Street lamps are one light texture around the car and headlights are maths in the
+shader (`NightLights.ts`), so 3,300 lamps cost no light sources.
+
+**Things added by rule.** `room.ts` answers "is there space here?" from the finished ground.
+Tram masts, furniture and parked cars ask it, in that order. They are dealt from a hash of the
+place, so they are the same on each visit.
+
 ## Performance rules
 
 - Heavy work goes in the worker; the main thread attaches one chunk per frame.
 - Colliders exist only within 110 m of the car.
 - Trees and lamps are instanced. Near the car, 40 pooled cylinders give them collision.
+- Parked cars: three batches per body type (full, light with shadow, light), 24 pooled boxes for collision.
 - Fine ground tiles exist only near the car; `config/quality.ts` sets their reach.
 - `QualityGovernor` lowers resolution first, then view distance.
 - Six or fewer draw calls per chunk plus props. Measure with `npm run bench`.
 
 ## Add things
 
-- **Car:** copy `src/vehicle/specs/beater.ts`. RWD, FWD and AWD are one number.
+- **Car:** copy `src/vehicle/specs/e36.ts`. RWD, FWD and AWD are one number.
 - **Region:** add `tools/map/regions/<id>.json`, run `build.py <id>`.
   Building a second region still overwrites the manifest; merging is on the TODO list.
 - **Input device:** implement `InputDevice`.

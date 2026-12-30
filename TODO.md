@@ -16,17 +16,27 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Next regions: Lasnamäe, Mustamäe, Kopli, Pirita
 - [ ] Pedestrian bridges over streets
 - [ ] Gamepad input
-- [ ] Engine and tyre sound
+- [ ] Swap in a finished E36 model with a free licence, if the owner downloads one (see RESEARCH)
+- [ ] Moving traffic and people
+- [ ] Working mirrors
 
 ## Testing
 
-- [ ] **Frame rate on a real GPU.** On the software renderer a medium frame went from about 150 to 480 ms with the new ground. That overstates pixel cost, but the old speed is not proven kept. Compare `?q=low`, `medium`, `high`
+- [ ] **Frame rate on a real GPU.** Never measured. On the software renderer a frame went from about 100 to 420 ms on low and 150 to 870 ms on medium, against the first street-scene build. That overstates pixel cost, but it is dearer. Script time per frame stays near 5 ms. Compare `?q=low`, `medium`, `high`
 - [ ] Handling feel, played by a person. Tuned by simulation up to now
 - [ ] Snowbank feel, played by a person
+- [ ] E36 sound, heard by a person. Tests check pitch and level only
+- [ ] E36 gearbox and clutch feel
 - [ ] Firefox and Safari
 
 ## Completed
 
+- [x] E36 saloon: own model with cockpit, gauges, lamps; spec, gearbox and clutch (tests)
+- [x] Straight-six sound, made live in the browser (level and pitch tested)
+- [x] Five times of day, headlights, street lamps, lit windows
+- [x] Ambient occlusion, wet-road reflections, bloom, fog (medium and high)
+- [x] 3,400 parked cars on real aisles and side streets, solid to the touch (tests, ramming check)
+- [x] Tram wires and masts, shelters, benches, bins, spruces, chimneys, eaves, icicles, drainpipes, balconies
 - [x] Windows and doors stand above the ground on slopes (33 957 wall corners checked; 21 are off)
 - [x] Traffic signals at the kerb, facing their lane, none on the carriageway
 - [x] Road widths from the national topographic database where it has them (3 886 of 11 124 ways)
@@ -49,6 +59,10 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Known Issues
 
+- E36 body is cut by script from measured outlines. It is close, not a scan. No badges, on purpose
+- Side mirrors show plain sky, not the road behind
+- Parked cars never move, also not when hit
+- Which car stands where, shelters, benches, chimneys, balconies and masts are placed by rule, not surveyed
 - Ground is drawn on a 4 m grid: retaining walls and steep cuts are softer than real
 - Two thirds of road widths are class defaults
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works

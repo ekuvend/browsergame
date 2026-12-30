@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New car: E36 saloon with cockpit, moving gauges and steering wheel, five gears, clutch, lights and plates. Own model, no download
+- Sound: straight-six made in an audio worklet, plus tyres, wind, snow, impacts and horn
+- Light: five times of day, ambient occlusion, reflections on wet road, bloom, headlights, street lamps, lit windows
+- 3,400 parked cars of five body types, with snow on most
+- Tram wires and masts, bus shelters, benches, bins, spruces, chimneys, roof edges with icicles, drainpipes, balconies
+- Fixed: triangles showed in the light on snowbanks
+- Fixed: wet road was see-through on low quality
 - Façades: windows, plinths, doors and shops start from the real ground at each wall, so none sink into slopes
 - Traffic signals moved from the road centre to the kerb, with mast arms on wide roads, pedestrian heads and working lamps
 - Road surface: wear, cracks, wheel tracks, slush, lane and edge lines, crossings, stop lines and arrows
