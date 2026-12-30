@@ -54,6 +54,7 @@ def main(name):
     rd.fit_widths(ways, paths, [b["geom"] for b in blds if b["base"] < 3])
     ways = rd.split_over_cuts(ways)
     rd.solve_profiles(ways, dem, log)
+    rd.finish_decks(ways)
     blds, phantoms = bl.drop_phantoms(bl.clear_cuts(blds, ways), ways)
     blds = bl.open_passages(blds, ways)
     log(f"ways {len(ways)}, buildings {len(blds)}, dropped {phantoms} that stood on a street")
@@ -158,6 +159,7 @@ def main(name):
         ds = bin_d.get((cx, cz), [])
         S["deck_xy"], S["deck_n"] = pack_rings([w.xy for w in ds], cx, cz, CHUNK)
         S["deck_z"] = zq(np.concatenate([w.z for w in ds])) if ds else np.zeros(0, "u2")
+        S["deck_parapet"] = np.concatenate([w.parapet for w in ds]) if ds else np.zeros(0, "u1")
         S["deck_w"] = np.array([w.width * 100 for w in ds], "u2")
         S["deck_kind"] = np.array([int(w.cls == "rail") for w in ds], "u1")
 

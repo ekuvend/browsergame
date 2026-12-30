@@ -69,6 +69,7 @@ const CONCRETE: Rgb = [138, 138, 136];
 
 export function addDecks(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder): void {
   const xy = raw.get('deck_xy'), zq = raw.get('deck_z'), w = raw.get('deck_w'), kind = raw.get('deck_kind');
+  const parapet = raw.get('deck_parapet');
   raw.parts('deck', (a, b, i) => {
     const off = offsets(xy, a, b);
     const half = w[i] / 200 + 0.6;
@@ -89,18 +90,21 @@ export function addDecks(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: Col
         if (ny > 0) { mesh.tri(v[0], v[1], v[2]); mesh.tri(v[0], v[2], v[3]); }
         else { mesh.tri(v[0], v[2], v[1]); mesh.tri(v[0], v[3], v[2]); }
       }
-      const up = kind[i] ? 0 : PARAPET;
       const lo = -DECK_THICK;
-      // Each parapet has an outer and an inner face.
-      mesh.wall(mx, mz, lx, lz, y1 + lo, y0 + lo, y1 + up, y0 + up, CONCRETE, STYLE.plain);
-      mesh.wall(rx, rz, sx, sz, y0 + lo, y1 + lo, y0 + up, y1 + up, CONCRETE, STYLE.plain);
-      mesh.wall(lx, lz, mx, mz, y0, y1, y0 + up, y1 + up, CONCRETE, STYLE.plain);
-      mesh.wall(sx, sz, rx, rz, y1, y0, y1 + up, y0 + up, CONCRETE, STYLE.plain);
-      col.quad(lx, y0, lz, rx, y0, rz, sx, y1, sz, mx, y1, mz);
-      if (up) {
-        col.quad(lx, y0 + lo, lz, mx, y1 + lo, mz, mx, y1 + up, mz, lx, y0 + up, lz);
-        col.quad(rx, y0 + lo, rz, sx, y1 + lo, sz, sx, y1 + up, sz, rx, y0 + up, rz);
+      // Bit 1 left, bit 2 right. Open where a side road joins.
+      const both = kind[i] ? 0 : parapet[k] & parapet[k + 1];
+      const upL = both & 1 ? PARAPET : 0, upR = both & 2 ? PARAPET : 0;
+      mesh.wall(mx, mz, lx, lz, y1 + lo, y0 + lo, y1 + upL, y0 + upL, CONCRETE, STYLE.plain);
+      mesh.wall(rx, rz, sx, sz, y0 + lo, y1 + lo, y0 + upR, y1 + upR, CONCRETE, STYLE.plain);
+      if (upL) {
+        mesh.wall(lx, lz, mx, mz, y0, y1, y0 + upL, y1 + upL, CONCRETE, STYLE.plain);
+        col.quad(lx, y0 + lo, lz, mx, y1 + lo, mz, mx, y1 + upL, mz, lx, y0 + upL, lz);
       }
+      if (upR) {
+        mesh.wall(sx, sz, rx, rz, y1, y0, y1 + upR, y0 + upR, CONCRETE, STYLE.plain);
+        col.quad(rx, y0 + lo, rz, sx, y1 + lo, sz, sx, y1 + upR, sz, rx, y0 + upR, rz);
+      }
+      col.quad(lx, y0, lz, rx, y0, rz, sx, y1, sz, mx, y1, mz);
     }
   });
 }

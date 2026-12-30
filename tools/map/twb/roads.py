@@ -28,6 +28,7 @@ class Way:
     nodes: np.ndarray = field(default=None, repr=False)
     xy: np.ndarray = field(default=None, repr=False)
     z: np.ndarray = field(default=None, repr=False)
+    parapet: np.ndarray = field(default=None, repr=False)  # per point: 1 left, 2 right
 
     @property
     def cut(self):
@@ -162,7 +163,7 @@ def split_over_cuts(ways):
     cuts = [w for w in ways if w.cut]
     if not cuts:
         return ways
-    zones = [shapely.buffer(w.line, w.width / 2 + 3.0, cap_style="flat") for w in cuts]
+    zones = [shapely.buffer(w.line, w.width / 2 + 7.0, cap_style="flat") for w in cuts]
     tree = shapely.STRtree(zones)
     out = []
     for w in ways:
@@ -308,3 +309,67 @@ def junctions(ways):
             c, _ = deg.get(nd, (0, None))
             deg[nd] = (c + arms, w.xy[k])
     return np.array([p for c, p in deg.values() if c >= 3])
+
+
+LAP = 11.0  # metres a deck reaches past its end
+
+
+def finish_decks(ways):
+    """Laps decks onto the road at both ends and opens parapets for side roads.
+
+    The terrain grid is 4 m wide, so the ground next to an abutment is a slope.
+    The lap covers it.
+    """
+    at = {}
+    for w in ways:
+        for nd in (w.nodes[0], w.nodes[-1]):
+            at.setdefault(nd, []).append(w)
+    decks = [w for w in ways if w.deck]
+    laps = {id(w): [_lap(w, end, at) for end in (0, -1)] for w in decks}
+
+    others = [w for w in ways if w.cls != "rail"]
+    bands = np.array([shapely.buffer(w.line, w.width / 2 + 0.3, cap_style="flat") for w in others])
+    tree = shapely.STRtree(bands)
+    for w in decks:
+        n = len(w.xy)
+        t = np.gradient(w.xy, axis=0)
+        t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+        left = np.column_stack([-t[:, 1], t[:, 0]])
+        mask = np.zeros(n, "u1")
+        for bit, side in ((1, 1), (2, -1)):
+            edge = shapely.points(w.xy + left * side * (w.width / 2 + 0.6))
+            blocked = np.zeros(n, bool)
+            for i, j in zip(*tree.query(edge, predicate="within")):
+                o = others[j]
+                if o is w:
+                    continue
+                k = np.argmin(np.hypot(*(o.xy - w.xy[i]).T))
+                blocked[i] |= abs(o.z[k] - w.z[i]) < 2.5
+            mask[~blocked] |= bit
+        head, tail = laps[id(w)]
+        w.xy = np.concatenate([head[0][::-1], w.xy, tail[0]])
+        w.z = np.concatenate([head[1][::-1], w.z, tail[1]])
+        w.parapet = np.concatenate([np.zeros(len(head[1]), "u1"), mask, np.zeros(len(tail[1]), "u1")])
+
+
+def _lap(w, end, at):
+    """Points past one end of a deck, along the way that continues it."""
+    node = w.nodes[end]
+    p = w.xy[end]
+    d = p - w.xy[1 if end == 0 else -2]
+    d = d / max(np.hypot(*d), 1e-6)
+    best, pick = 0.6, None
+    for o in at[node]:
+        if o is w or o.cut or o.deck or (o.cls == "rail") != (w.cls == "rail"):
+            continue
+        xy, z = (o.xy, o.z) if o.nodes[0] == node else (o.xy[::-1], o.z[::-1])
+        e = xy[1] - xy[0]
+        c = float(e @ d) / max(np.hypot(*e), 1e-6)
+        if c > best:
+            best, pick = c, (xy, z)
+    if pick is None:
+        return np.zeros((0, 2)), np.zeros(0)
+    xy, z = pick
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    t = np.append(s[(s > 0.5) & (s < LAP)], min(LAP, s[-1]))
+    return np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])]), np.interp(t, s, z)

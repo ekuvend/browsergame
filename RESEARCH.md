@@ -1,0 +1,75 @@
+# Research
+
+December 2026. "Seen" = we loaded the data or read the package itself. "Reported" = from
+web search summaries, the page itself not opened from here.
+
+## Ready-made Tallinn maps
+
+| Found | Usable? |
+|---|---|
+| Tallinn in Euro Truck Simulator 2 (Baltic DLC), ProMods | No. Closed, and a small stylised city |
+| Pirita-Kose map for MudRunner | No. Other engine, licence unknown, small |
+| 3D city models on CGTrader, RenderHub | No. Paid, not checked for accuracy or roads |
+| [Tallinn city 3D model](https://www.tallinn.ee/en/tallinn-geoportal) (reported) | Maybe later, for landmarks. Terms need checking |
+
+No drivable, open map of Tallinn was found. So we generate it.
+
+## Geodata
+
+| Source | Content | Licence | Status |
+|---|---|---|---|
+| [Overture Maps](https://docs.overturemaps.org/attribution) 2026-12-16 | OSM streets, buildings, trees, lamps, barriers | ODbL | **Used.** Seen |
+| [Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) | 30 m surface heights | Free with notice | **Used** for now. Seen |
+| Mapzen terrain tiles (AWS) | Heights | Mixed | Rejected: 57 m at Toompea, real is about 48 |
+| [Land Board (Maa- ja Ruumiamet) heights](https://geoportaal.maaamet.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | 1 m bare-ground lidar model, EPSG:3301 | Free with credit (reported) | **Wanted.** Host blocked in the build environment |
+| [Land Board 3D buildings](https://geoportaal.maaamet.ee/eng/Download-3D-data-p837.html) | LOD1/LOD2, CityGML and OBJ | Free with credit (reported) | **Wanted**, same block |
+| OSM direct (Overpass) | `lanes`, `width`, roof tags | ODbL | Wanted: Overture drops lane counts |
+
+In the whole city box Overture holds 89 290 buildings (66 415 with height),
+65 815 street and rail segments, 41 074 single trees and 23 049 street lamps.
+
+### Known accuracy limits
+
+- **Heights:** GLO-30 is a surface model. We subtract an estimate of roofs and
+  trees. Cliffs (Toompea, the klint) become slopes. The 1 m model would fix this.
+- **Road width:** only about 1 % of segments have one. The rest is a default per class,
+  shrunk to fit mapped sidewalks and houses.
+- **Buildings:** 23 % in this region lack a height; floors or type fill in.
+
+## Engine
+
+| | For | Against |
+|---|---|---|
+| **Three.js 0.188** (MIT) | Small, full control of shaders and buffers, most examples | No built-in game layer |
+| Babylon.js 9 (Apache-2.0) | Complete engine, inspector | Much of it unused here; we stream our own binary chunks anyway |
+
+Chosen: Three.js. Our cost is in custom streaming and ground shading, where a
+thin library helps more than a full engine.
+
+**WebGL2, not WebGPU yet.** Users
+[report](https://discourse.threejs.org/t/webgpurenderer-2x-slower-cpu-and-5-10x-slower-first-frame-than-webglrenderer-on-many-mesh-scenes-r183-same-on-both-backends/91904)
+that Three's WebGPU renderer costs more CPU in scenes with many meshes. That is our scene. Recheck later.
+
+## Physics
+
+| | For | Against |
+|---|---|---|
+| **Rapier 0.21** (Apache-2.0) | Fast WASM, height fields, CCD, active | Its car model has no slip curve |
+| cannon-es 0.20 (MIT) | Simple JS | Last release 2022 |
+| Jolt (MIT) | Strong vehicle model | Larger API; own tyre still wanted for snow |
+
+Chosen: Rapier for bodies and rays, own wheel and tyre code.
+
+## Similar projects
+
+[Rhyflitzer](https://discourse.threejs.org/t/rhyflitzer-map-madness-open-world-arcade-racer-on-real-swiss-towns-three-js-buildless/96708)
+(three.js, OSM + swisstopo, source on GitHub, licence not checked) and
+[Roadarium](https://discourse.threejs.org/t/roadarium-drive-the-real-streets-of-119-cities-in-your-browser/95169)
+show the idea works. No code was taken from either.
+
+## Winter grip
+
+Search summaries give about 0.4 for winter tyres on packed snow
+([Lund](https://lup.lub.lu.se/record/1452490)). With that value the rear-drive car
+needed 5 s to reach 26 km/h: honest but dull. The game uses 0.52, and keeps the
+order wet asphalt > packed snow > loose snow > ice.

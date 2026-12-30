@@ -21,10 +21,11 @@ class Terrain:
         flat = np.column_stack([gx.ravel(), gy.ravel()])
         h = dem.sample(flat[:, 0], flat[:, 1])
 
+        edge = None
         for cut in (False, True):  # cuts last: they win over what is above
             sel = [w for w in ways if not w.deck and w.cut == cut]
             if sel:
-                h = self._press(flat, h, sel, sharp=cut)
+                h, edge = self._press(flat, h, sel, edge if cut else None)
 
         pts = shapely.points(flat)
         self.levels = []
@@ -38,7 +39,10 @@ class Terrain:
         log(f"  terrain: {self.h.shape}, {self.h.min():.1f}..{self.h.max():.1f} m")
 
     @staticmethod
-    def _press(flat, h, ways, sharp):
+    def _press(flat, h, ways, upper):
+        """`upper`: distance to the kerb of the roads pressed before. A cut
+        only takes ground that is nearer to it than to those roads."""
+        sharp = upper is not None
         P, Z, W = [], [], []
         for w in ways:
             s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(w.xy, axis=0).T))])
@@ -47,18 +51,21 @@ class Terrain:
             Z.append(np.interp(t, s, w.z))
             W.append(np.full(len(t), w.width / 2))
         P, Z, W = np.concatenate(P), np.concatenate(Z), np.concatenate(W)
-        fade = 3.0 if sharp else FADE
-        d, i = cKDTree(P).query(flat, k=16, distance_upper_bound=W.max() + FLAT + fade, workers=-1)
+        shoulder, fade = (1.5, 1.5) if sharp else (FLAT, FADE)
+        d, i = cKDTree(P).query(flat, k=16, distance_upper_bound=W.max() + shoulder + fade, workers=-1)
         ok = np.isfinite(d)
         i = np.where(ok, i, 0)
-        over = np.where(ok, d - W[i] - FLAT, np.inf)
+        over = np.where(ok, d - W[i] - shoulder, np.inf)
+        edge = over.min(1) + shoulder
         a = np.clip(1 - over / fade, 0, 1)
         a = a * a * (3 - 2 * a)
         w = a / (np.where(ok, d, 1.0) + 0.5) ** 2
         s = w.sum(1)
         road = np.where(s > 0, (w * Z[i]).sum(1) / np.maximum(s, 1e-12), 0)
         k = a.max(1)
-        return h * (1 - k) + road * k
+        if sharp:
+            k = np.where(upper < edge, 0, k)
+        return h * (1 - k) + road * k, edge
 
     def sample(self, x, y):
         from scipy.ndimage import map_coordinates

@@ -121,7 +121,7 @@ def drop_phantoms(blds, ways):
 
 def open_passages(blds, ways):
     """Lift the part of a building that a mapped passage runs through."""
-    zones = [shapely.buffer(w.line, w.width / 2 + 0.6, cap_style="flat") for w in ways if w.covered]
+    zones = [shapely.buffer(w.line, w.width / 2 + 0.6, cap_style="square") for w in ways if w.covered]
     if not zones:
         return blds
     tree = shapely.STRtree(zones)
