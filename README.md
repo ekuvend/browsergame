@@ -5,6 +5,9 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 
 **State:** early MVP. One region (city centre, 6.7 × 5.4 km), one car.
 
+![Before and after](docs/before-after.jpg)
+![Car in a snowbank](docs/snowbank.jpg)
+
 ## Run
 
 Needs Node 22 or newer. The built map is in the repo, so no Python is needed.
@@ -41,6 +44,9 @@ pip install -r tools/map/requirements.txt
 python tools/map/build.py kesklinn
 ```
 
+The geoportal may refuse the script. Then it prints the link to fetch by hand.
+Details: [tools/map/README.md](tools/map/README.md).
+
 ## Docs
 
 [ARCHITECTURE](ARCHITECTURE.md) · [RESEARCH](RESEARCH.md) · [ROADMAP](ROADMAP.md) · [TODO](TODO.md) · [CHANGELOG](CHANGELOG.md)
@@ -48,5 +54,5 @@ python tools/map/build.py kesklinn
 ## Data credit
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
-Elevation data and building 3D models 2026: Republic of Estonia Land and Spatial Development Board. Details: [public/world/LICENSE.md](public/world/LICENSE.md).
+Elevation, 3D buildings, road widths and markings (topographic data, orthophoto) 2026: Republic of Estonia Land and Spatial Development Board. Details: [public/world/LICENSE.md](public/world/LICENSE.md).
 The credit line on screen is a licence duty. Keep it.

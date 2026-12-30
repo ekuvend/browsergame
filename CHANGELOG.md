@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Façades: windows, plinths, doors and shops start from the real ground at each wall, so none sink into slopes
+- Traffic signals moved from the road centre to the kerb, with mast arms on wide roads, pedestrian heads and working lamps
+- Road surface: wear, cracks, wheel tracks, slush, lane and edge lines, crossings, stop lines and arrows
+- Surveyed road widths and road paint measured in the national orthophoto
+- Raised kerbs and sidewalks, lowered at crossings and driveways
+- Snowbanks with real depth. They slow the car, give way, and keep the rut
+- Fixed: banks beside tram tracks had a saw-tooth crest (squared distance used as distance)
+- Fixed: banks and kerbs poked through bridge decks
+- Quality levels set ground detail and texture filtering; low keeps a plain ground
 - Real ground: Land and Spatial Development Board 1 m lidar model instead of the 30 m surface model. Toompea, the klint, the Laagna tee channel and road cuts have their true shape
 - Real houses: 14 046 measured LOD2 buildings (walls, roof planes, spires) replace most boxes. Mapped footprints stay for new houses and canopies
 - Passages are cut through measured houses, for example the gate at the end of Pikk

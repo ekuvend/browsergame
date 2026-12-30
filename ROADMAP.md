@@ -3,7 +3,7 @@
 Each stage ends playable.
 
 1. **Foundation** (now): real map of the centre, one car, winter physics, streaming.
-2. **True Tallinn:** 1 m terrain, real lane widths, better roofs, landmarks
+2. **True Tallinn:** 1 m terrain, measured houses and paint, kerbs, deep snow (done for the centre); landmarks
    (TV tower, Viru gate, Linnahall), then the whole city.
 3. **Driving:** sound, gearbox choice, more surfaces, drift scoring, gamepad, replays.
 4. **Cars:** glTF models, E30 / E36 / E46 / E39-class cars, front- and all-wheel drive, damage look.

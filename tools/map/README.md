@@ -1,0 +1,30 @@
+# Map pipeline
+
+```bash
+pip install -r requirements.txt
+python build.py kesklinn
+```
+
+`build.py` writes `public/world`. Downloads go to `tools/map/.cache` (not in git).
+
+## Files to fetch by hand
+
+The geoportal of the Land and Spatial Development Board may refuse scripts. Then
+`build.py` stops, prints the link and the place to save the file. Open the link in
+a browser, save it, run again. Its pages:
+
+| Data | Page | Save as |
+|---|---|---|
+| 1 m heights | [p664](https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | `.cache/<sheet>_dtm_1m.tif` |
+| 3D buildings | [p837](https://geoportaal.maaruum.ee/eng/spatial-data/geo3d/download-3d-data-p837.html) | `.cache/lod2-<town>-gdb.zip` |
+| Topographic data, transport (SHP) | page 618 of the same site | `.cache/etak-transport.zip` |
+| 10 cm orthophoto of towns, only for `measure.py` | [p662](https://geoportaal.maaruum.ee/eng/spatial-data/orthophotos/download-orthophotos-p662.html) | `.cache/ortho/<sheet>.tif`, for example `588542.tif` |
+
+## Road paint
+
+`data/<region>-paint.json.gz` holds paint measured in the orthophoto. It is in git,
+so a normal build needs no photos. To measure again, get the photo sheets (1.3 GB) and run:
+
+```bash
+python measure.py kesklinn
+```

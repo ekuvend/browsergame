@@ -8,7 +8,10 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Planned (next)
 
-- [ ] Lane counts and widths straight from OSM. Overpass resets the connection from the build machine; try again or use another extract
+- [ ] Lane counts and turn lanes from OSM. Overpass resets the connection from the build machine; try another extract
+- [ ] Cheaper ground shader near the car, after a measurement on a real GPU
+- [ ] Own look for landmarks. Façades are generated now, not copies of the real ones
+- [ ] Signals: match real phases and the 44 junction approaches without room for a pole
 - [ ] Merge manifests, so several regions can be built side by side
 - [ ] Next regions: Lasnamäe, Mustamäe, Kopli, Pirita
 - [ ] Pedestrian bridges over streets
@@ -17,12 +20,20 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Testing
 
-- [ ] Frame rate on real mid-range GPUs. Only a software renderer was available, so only CPU cost is measured so far
+- [ ] **Frame rate on a real GPU.** On the software renderer a medium frame went from about 150 to 480 ms with the new ground. That overstates pixel cost, but the old speed is not proven kept. Compare `?q=low`, `medium`, `high`
 - [ ] Handling feel, played by a person. Tuned by simulation up to now
+- [ ] Snowbank feel, played by a person
 - [ ] Firefox and Safari
 
 ## Completed
 
+- [x] Windows and doors stand above the ground on slopes (33 957 wall corners checked; 21 are off)
+- [x] Traffic signals at the kerb, facing their lane, none on the carriageway
+- [x] Road widths from the national topographic database where it has them (3 886 of 11 124 ways)
+- [x] Road paint: lines measured in the 10 cm orthophoto on 1 103 of 3 559 ways, the rest by rule; crossings, stop lines, arrows
+- [x] Raised kerbs and sidewalks with dropped kerbs, shared by picture and physics
+- [x] Deep snowbanks: drive in, get slowed, leave a rut, get stuck
+- [x] No snow through bridge decks (test)
 - [x] Measured LOD2 houses, with passages cut through
 - [x] 1 m lidar ground from the Land and Spatial Development Board
 - [x] Visual inspection of about 100 spots in six city sectors, findings checked and fixed
@@ -39,11 +50,13 @@ A task moves to Completed only after a test or a look at the running game.
 ## Known Issues
 
 - Ground is drawn on a 4 m grid: retaining walls and steep cuts are softer than real
-- Most road widths are class defaults
-- 2 rough steps left on streets (Rohu; ramp by Peterburi tee) (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- Two thirds of road widths are class defaults
+- About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
+- 21 wall corners still have ground above the stated level (worst 4 m)
+- Signal places follow map nodes and the kerb. Pole types and phases are rules, not surveyed
+- 8 rough steps left, all on one lane by the Peterburi tee ramp (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
 - Tunnels are open cuts
 - Footbridges are missing
-- Bridge decks look like bare asphalt between snowy roads
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
 - Trams, rails and crossings are drawn but have no function
 

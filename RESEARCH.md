@@ -23,6 +23,10 @@ No drivable, open map of Tallinn was found. So we generate it.
 | Mapzen terrain tiles (AWS) | Heights | Mixed | Rejected: 57 m at Toompea, real is about 48 |
 | [Land and Spatial Development Board heights](https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | 1 m bare-ground lidar model, EPSG:3301, 5 km sheets | [Open data licence](https://geoportaal.maaruum.ee/opendata-licence): commercial use allowed, name source and date | **Used.** Licence read |
 | [Land and Spatial Development Board 3D buildings](https://geoportaal.maaruum.ee/eng/spatial-data/geo3d/download-3d-data-p837.html) | LOD2, 49 816 buildings in Tallinn, mostly flown 2020 | Same open data licence | **Used** |
+| [Land and Spatial Development Board](https://geoportaal.maaruum.ee/opendata-licence) topographic database (ETAK) | Road axes with surveyed width | Same open data licence | **Used** |
+| Land and Spatial Development Board orthophoto | 10 cm aerial photo, 1 km sheets | Same open data licence | **Used** to measure paint. No pixels shipped. Three sea sheets (591542 to 591544) have no photo |
+| Google Maps, Earth, Street View | Photos | Terms forbid extraction | Not used, not reachable from the build machine |
+| tallinn.ee map services | City data | Not checked | Not reachable from the build machine |
 | OSM direct (Overpass) | `lanes`, `width`, roof tags | ODbL | Wanted: Overture drops lane counts. Host allowed, but it resets the connection from the build machine |
 
 In the whole city box Overture holds 89 290 buildings (66 415 with height),
@@ -33,8 +37,10 @@ In the whole city box Overture holds 89 290 buildings (66 415 with height),
 - **Heights:** 1 m lidar, averaged to 2 m, drawn on a 4 m grid. Retaining walls and
   kerbs are softer than in reality. Roads sit 0.01 m (median) and 0.32 m (99th percentile)
   from the measured ground.
-- **Road width:** only about 1 % of segments have one. The rest is a default per class,
+- **Road width:** 3 886 of 11 124 ways have a surveyed one. The rest is a default per class,
   shrunk to fit mapped sidewalks and houses.
+- **Paint:** measured from above, not checked on site. Where no line was found, a rule draws it.
+- **Façades:** generated from building type and size. They do not copy real ones.
 - **Buildings:** 14 046 of about 18 600 in this region are measured. The rest is mostly
   canopies, sheds and houses built after the flight; they are boxes from footprints.
 
@@ -61,6 +67,15 @@ that Three's WebGPU renderer costs more CPU in scenes with many meshes. That is 
 | Jolt (MIT) | Strong vehicle model | Larger API; own tyre still wanted for snow |
 
 Chosen: Rapier for bodies and rays, own wheel and tyre code.
+
+### Snow
+
+| | For | Against |
+|---|---|---|
+| Soft body or particles (MPM) | Real clumps | Rapier has no soft bodies; own solver is too heavy next to a city in a browser |
+| **Height field that deforms** | Cheap, same data for picture and physics | No overhangs, no loose lumps |
+
+Chosen: height field, plus the existing spray.
 
 ## Similar projects
 

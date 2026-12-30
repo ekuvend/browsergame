@@ -53,6 +53,22 @@ With lidar ground the fit trusts the data: a gap over 4 m is kept as measured.
 (`bld_*`, `buildings.ts`). Both use the same wall colours and window styles.
 Colliders are upright boards at the foot of each wall only.
 
+**A second texture holds relief.** Next to the mask, each chunk has a 512² texture:
+bank size, kerb height, lane distance, sidewalk distance. Near the car, fine
+16 m tiles are moved up by it in the vertex shader. `SurfaceSampler.shape` reads
+the same numbers for physics. The bank profile lives in `relief.ts`, once in TS and once in GLSL.
+
+**Snow gives way in a height field.** `SnowField` is a wrapping texture with 0.125 m
+cells around the car. Tyres and the car body press it and pile snow at the sides.
+`vehicle/snow.ts` turns depth into lift and drag, with a braking cap, so a bank is
+never a rigid wall. Ruts are lost once the car is far away.
+
+**Paint is geometry.** The pipeline ships lines, crossings, stop lines and arrows.
+`marks.ts` makes thin meshes; the shader wears them and hides them under snow.
+
+**Signals are placed by the pipeline** (`twb/street.py`): at the kerb of the approach,
+turned to the lane, two phases per junction.
+
 **Tunnels are open cuts.** A height field has no holes. Roads above get decks.
 
 **Own tyre model, Rapier for the rest.** Rapier's vehicle controller descends
@@ -70,6 +86,7 @@ Assists for on/off keys (`selfAlign`, `spinAssist`, `yawAssist`) are per-car num
 - Heavy work goes in the worker; the main thread attaches one chunk per frame.
 - Colliders exist only within 110 m of the car.
 - Trees and lamps are instanced. Near the car, 40 pooled cylinders give them collision.
+- Fine ground tiles exist only near the car; `config/quality.ts` sets their reach.
 - `QualityGovernor` lowers resolution first, then view distance.
 - Six or fewer draw calls per chunk plus props. Measure with `npm run bench`.
 
