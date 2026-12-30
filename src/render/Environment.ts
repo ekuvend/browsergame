@@ -30,6 +30,8 @@ export class Environment implements System {
   private floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private mirror: THREE.WebGLRenderTarget | null = null;
   private stale = 0;
+  /** On low quality only these mirror the sky; the rest makes do with plain light. */
+  private polished: THREE.MeshStandardMaterial[] = [];
   private flakeLight = { value: new THREE.Color() };
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer) {
@@ -90,6 +92,13 @@ export class Environment implements System {
     return this.name;
   }
 
+  /** Low quality: materials that need the sky map. */
+  polish(materials: THREE.MeshStandardMaterial[]): void {
+    if (this.quality.post) return;
+    this.polished = materials;
+    for (const m of materials) m.envMap = this.mirror!.texture;
+  }
+
   setTime(i: number, atOnce = false): void {
     this.from = structuredClone(this.now);
     this.to = i;
@@ -127,8 +136,8 @@ export class Environment implements System {
     // Snow throws the light of the sky and the low sun back up.
     this.floor.material.color.setRGB(...(mean.map((v, i) => v * 0.62 + n.sun[i] * n.sunPower * 0.045) as [number, number, number]));
     if (this.hemi) {
-      this.hemi.color.setRGB(...(mean as [number, number, number])).multiplyScalar(3.4);
-      this.hemi.groundColor.setRGB(...(mean as [number, number, number])).multiplyScalar(2.2);
+      this.hemi.color.setRGB(...(mean as [number, number, number])).multiplyScalar(2.5);
+      this.hemi.groundColor.setRGB(...(mean as [number, number, number])).multiplyScalar(1.7);
     }
     this.fog?.color.setRGB(...(n.horizon.map((h, i) => h + n.town[i]) as [number, number, number]));
   }
@@ -137,7 +146,8 @@ export class Environment implements System {
   private reflect(): void {
     const old = this.mirror;
     this.mirror = this.pmrem.fromScene(this.small, 0.01, 0.1, 100);
-    this.scene.environment = this.mirror.texture;
+    if (this.quality.post) this.scene.environment = this.mirror.texture;
+    else for (const m of this.polished) m.envMap = this.mirror.texture;
     old?.dispose();
     this.stale = 0;
   }

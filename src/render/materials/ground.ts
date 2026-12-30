@@ -209,13 +209,16 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <normal_fragment_maps>', `
-        vec3 q1 = dFdx(vViewPosition), q2 = dFdy(vViewPosition);
-        vec3 r1 = cross(q2, normal), r2 = cross(normal, q1);
-        float det = dot(q1, r1);
-        vec3 g = sign(det) * (dFdx(gBump) * r1 + dFdy(gBump) * r2);
-        normal = normalize(abs(det) * normal + g * fine);`)
+        // Slope of the ground shape over the map plane. Slopes over the mesh
+        // surface would show its triangles.
+        vec2 jx = dFdx(vGround), jy = dFdy(vGround), hb = vec2(dFdx(gBump), dFdy(gBump));
+        float jd = jx.x * jy.y - jx.y * jy.x;
+        vec2 slope = vec2(jy.y * hb.x - jx.y * hb.y, jx.x * hb.y - jy.x * hb.x) * sign(jd) / max(abs(jd), 1e-9);
+        slope *= min(1.0, 3.0 / max(length(slope), 1e-4));
+        normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y) * fine);`)
       // Alpha tells the post pass how much this spot mirrors.
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1.0 - smoothstep(0.62, 0.14, gRough);');
+      // Alpha carries the wetness to the reflection pass. Without that pass it would make holes in the page.
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${rich ? 'gl_FragColor.a = 1.0 - smoothstep(0.62, 0.14, gRough);' : ''}`);
     night.patch(shader);
   };
   return mat;

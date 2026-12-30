@@ -73,6 +73,8 @@ export class Game {
     this.scene.add(view.group, this.tracks.mesh, spray.points);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
     const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer));
+    const { paint, chrome, rim, headlight, glass } = view.materials;
+    env.polish([paint, chrome, rim, headlight, glass]);
     if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post);
     this.sound = new CarSound(this.vehicle, () => this.loop.paused);
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));

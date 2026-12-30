@@ -12,10 +12,13 @@ const REACH = 30;
 
 interface Batch { mesh: THREE.InstancedMesh; dress: THREE.InstancedBufferAttribute; used: number }
 
-/** Draws every parked car in two batches per body type: full detail close by,
- *  a light copy further off. Colliders come from a small pool near the car. */
+/** Shadows of cars further off are too small to see. */
+const SHADOWS = 90;
+
+/** Draws every parked car in three batches per body type: full detail close by,
+ *  a light copy further off, first with and then without a shadow. Colliders come from a small pool near the car. */
 export class ParkedCars {
-  private batches: { near: Batch; far: Batch; car: FleetCar }[];
+  private batches: { near: Batch; mid: Batch; far: Batch; car: FleetCar }[];
   private pool: { body: RAPIER.RigidBody; shell: RAPIER.Collider }[] = [];
   private at = new THREE.Vector2(Infinity, Infinity);
   private dirty = true;
@@ -40,7 +43,7 @@ export class ParkedCars {
       scene.add(mesh);
       return { mesh, dress, used: 0 };
     };
-    this.batches = fleet.map((car) => ({ car, near: batch(car.near, 48, true), far: batch(car.far, 420, true) }));
+    this.batches = fleet.map((car) => ({ car, near: batch(car.near, 48, true), mid: batch(car.far, 90, true), far: batch(car.far, 420, false) }));
     for (let i = 0; i < POOL; i++) {
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -500, 0));
       this.pool.push({ body, shell: world.createCollider(RAPIER.ColliderDesc.cuboid(0.8, 0.5, 2).setFriction(0.35).setRestitution(0.12).setCollisionGroups(SOLID_GROUPS), body) });
@@ -56,14 +59,14 @@ export class ParkedCars {
     if (!this.dirty && Math.hypot(x - this.at.x, z - this.at.y) < 5) return;
     this.dirty = false;
     this.at.set(x, z);
-    for (const b of this.batches) b.near.used = b.far.used = 0;
+    for (const b of this.batches) b.near.used = b.mid.used = b.far.used = 0;
     for (const c of chunks)
       for (let i = 0; i < c.cars.length; i += CAR_STRIDE) {
         const [cx, cy, cz, yaw, pitch, roll, dice] = c.cars.subarray(i, i + CAR_STRIDE);
         const wx = c.x + cx, wz = c.z + cz, d = Math.hypot(wx - x, wz - z);
         if (d > this.range.far) continue;
         const set = this.batches[MIX.findIndex((s) => dice < s)] ?? this.batches[0];
-        const b = d < this.range.near && set.near.used < set.near.dress.count ? set.near : set.far;
+        const b = d < this.range.near && set.near.used < set.near.dress.count ? set.near : d < SHADOWS && set.mid.used < set.mid.dress.count ? set.mid : set.far;
         if (b.used >= b.dress.count) continue;
         this.q.setFromEuler(this.e.set(pitch, -yaw, -roll, 'YXZ'));
         b.mesh.setMatrixAt(b.used, this.m.compose(this.p.set(wx, cy, wz), this.q, this.one));
@@ -72,8 +75,8 @@ export class ParkedCars {
         b.dress.setXYZ(b.used++, third < 0.72 ? 1 : 0, 0.35 + 0.65 * other, 0);
         if (d < REACH) this.near.push({ d, x: wx, y: cy, z: wz, q: this.q.clone(), car: set.car });
       }
-    for (const { near, far } of this.batches)
-      for (const b of [near, far]) {
+    for (const { near, mid, far } of this.batches)
+      for (const b of [near, mid, far]) {
         b.mesh.count = b.used;
         b.mesh.visible = b.used > 0;
         b.mesh.instanceMatrix.needsUpdate = b.dress.needsUpdate = true;

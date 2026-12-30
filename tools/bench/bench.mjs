@@ -17,7 +17,7 @@ page.on('console', (m) => ['error', 'warning'].includes(m.type()) && errors.push
 page.on('pageerror', (e) => errors.push(String(e)));
 const t0 = Date.now();
 await page.goto(url);
-await page.waitForFunction(() => window.game?.world && !window.game.loop.paused, null, { timeout: 60000 });
+await page.waitForFunction(() => window.game?.world && window.game.loop && !window.game.loop.paused, null, { timeout: 60000 });
 const ready = Date.now() - t0;
 await page.waitForFunction(() => window.game.world.stats.pending === 0, null, { timeout: 90000 });
 const full = Date.now() - t0;

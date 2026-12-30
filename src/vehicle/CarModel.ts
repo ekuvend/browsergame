@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { NightLights } from '../render/NightLights';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /** Numbers a painted car needs beyond its shape. */
@@ -63,7 +64,7 @@ export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
   const m: CarMaterials = {
     paint,
     trim: std(0x16181a, 0.72), gap: std(0x050506, 0.95), chrome: std(0xc9ced2, 0.18, 1), chrome2: std(0x3a3d40, 0.4, 0.5),
-    interior: std(0x4a4c50, 0.85, 0, { envMapIntensity: 3 }), seat: std(0x3a3d42, 0.95, 0, { envMapIntensity: 2.4 }), plate: std(0xe8e9e6, 0.5),
+    interior: std(0x55575b, 0.85), seat: std(0x44474c, 0.95), plate: std(0xe8e9e6, 0.5),
     headlight: std(0xe6eaee, 0.13, 0.75, { emissive: 0xfff1d6, emissiveIntensity: 0 }), bulb: std(0xdfe6ec, 0.1, 0.2, { emissive: 0xfff1d6, emissiveIntensity: 0 }),
     housing: std(0x5b6064, 0.35, 0.5),
     tail: lamp(0x7d0806, 0.18), amber: lamp(0xa83c04, 0.03), reverse: lamp(0xb9bec1),
@@ -74,6 +75,15 @@ export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
   };
   const dirty: Record<string, number> = { paint: 1, trim: 1, chrome2: 0.6, tail: 0.6, reverse: 0.6, amber: 0.6, plate: 0.6 };
   for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], d.dirt * (dirty[k] ?? 0), night, k === 'tail' || k === 'amber' || k === 'reverse');
+  // Light that enters through the windows bounces around the cabin; the sky map alone leaves it black.
+  for (const k of ['interior', 'seat']) {
+    const base = m[k].onBeforeCompile, key = m[k].customProgramCacheKey();
+    m[k].onBeforeCompile = (s, r) => {
+      base(s, r);
+      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 3.2;');
+    };
+    m[k].customProgramCacheKey = () => key + 'in';
+  }
   return m;
 }
 
@@ -119,7 +129,8 @@ export class CarModel {
     src?.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const kind = (mesh.material as THREE.Material).name, copy = new THREE.Mesh(mesh.geometry, materials[kind] ?? materials.trim);
+      const kind = (mesh.material as THREE.Material).name, use = name === 'steering' && kind === 'interior' ? 'trim' : kind;
+      const copy = new THREE.Mesh(mesh.geometry, materials[use] ?? materials.trim);
       const clear = kind === 'glass' || kind === 'lens';
       copy.castShadow = !clear && name !== 'cabin';
       copy.receiveShadow = !clear;
@@ -148,9 +159,27 @@ export class CarModel {
 /** Where the plates of the saloon hang. */
 export const PLATES: [number, number][] = [[0.415, -2.1365], [0.762, 2.2685]];
 
+/** The headliner is cut from the shell and comes out lumpy. Shade it as the gentle arch it is. */
+function smoothHeadliner(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) < 1.24 || n.getY(i) > -0.8) continue;
+    v.set(-p.getX(i) * 0.3, -1, -(p.getZ(i) - 0.35) * 0.2).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+    if (c) c.setXYZ(i, 0.45, 0.45, 0.45);
+  }
+  return g;
+}
+
 const cache = new Map<string, Promise<CarModel>>();
 
 export function loadCar(url: string): Promise<CarModel> {
-  if (!cache.has(url)) cache.set(url, new GLTFLoader().loadAsync(url).then((f) => new CarModel(new Map(f.scene.children.map((c) => [c.name, c])))));
+  if (!cache.has(url)) cache.set(url, new GLTFLoader().loadAsync(url).then((f) => {
+    f.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && (mesh.material as THREE.Material).name === 'interior') mesh.geometry = smoothHeadliner(toCreasedNormals(mesh.geometry, 0.7));
+    });
+    return new CarModel(new Map(f.scene.children.map((c) => [c.name, c])));
+  }));
   return cache.get(url)!;
 }

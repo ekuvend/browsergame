@@ -18,7 +18,7 @@ export class VehicleView {
   lights: boolean | null = null;
   private wheels: THREE.Group[] = [];
   private steering: THREE.Object3D | null = null;
-  private materials: CarMaterials;
+  readonly materials: CarMaterials;
   private gauges: Gauges;
   private shell = new THREE.Group();
   private outside: THREE.Object3D[] = [];
