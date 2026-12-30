@@ -46,6 +46,12 @@ you see is what you drive on. Ice patches use one integer hash in GLSL and TS.
 **Road heights are solved, not draped.** All ways form one network. A least
 squares fit keeps it near the ground, limits grade change, and forces 5.6 m of
 clearance where ways cross on different levels. Terrain is pressed to the result.
+With lidar ground the fit trusts the data: a gap over 4 m is kept as measured.
+
+**Houses are measured where possible.** LOD2 faces go into the chunk as rings
+(`lod_*`, built in `measured.ts`). Everything else is a footprint pushed up
+(`bld_*`, `buildings.ts`). Both use the same wall colours and window styles.
+Colliders are upright boards at the foot of each wall only.
 
 **Tunnels are open cuts.** A height field has no holes. Roads above get decks.
 

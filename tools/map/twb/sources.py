@@ -111,6 +111,12 @@ def fetch_dtm(sheet):
                      f"&f={sheet}_dtm_1m.tif", path)
 
 
+def fetch_lod2(town):
+    """LOD2 buildings of one municipality. Same source and licence."""
+    return _download(f"{GEOPORTAL}&page_id=837&andmetyyp=hooned_lod2&f=hooned_lod2-{town}-gdb.zip",
+                     CACHE / f"lod2-{town}-gdb.zip")
+
+
 def name_of(row_names):
     return (row_names or {}).get("primary") if row_names is not None else None
 

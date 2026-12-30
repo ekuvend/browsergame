@@ -36,6 +36,19 @@ describe('chunk data', () => {
     expect(at(2000, 2600)).toBe(SURFACES.ice);
   });
 
+  it('has the landmarks at their real height', () => {
+    // Highest point near a spot, metres above sea level.
+    const top = (x: number, z: number) => {
+      const cx = Math.floor(x / 256), cz = Math.floor(z / 256), p = loadChunk(cx, cz, 64).solid.position;
+      let y = 0;
+      for (let i = 0; i < p.length; i += 3)
+        if (Math.hypot(p[i] + cx * 256 - x, p[i + 2] + cz * 256 - z) < 25) y = Math.max(y, p[i + 1]);
+      return y;
+    };
+    expect(top(124, -516)).toBeGreaterThan(135); // Oleviste, spire about 124 m
+    expect(top(-175, 92)).toBeGreaterThan(120); // Niguliste, 105 m on a hill
+  });
+
   it('has valid structure meshes', () => {
     for (const [x, z] of [[-1, 0], [0, 0], [-2, 0], [10, 5]]) {
       const { solid } = loadChunk(x, z, 64), n = solid.position.length / 3;

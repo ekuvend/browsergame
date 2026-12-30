@@ -1,5 +1,6 @@
 import { parseChunk, RawChunk, XY, type Manifest } from '../format';
 import { addBuildings } from './buildings';
+import { addMeasured } from './measured';
 import { buildMask } from './mask';
 import { ColliderBuilder, MeshBuilder, type MeshData } from './mesh';
 import { addBarriers, addDecks } from './structures';
@@ -61,6 +62,7 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   for (let i = 0; i < q.length; i++) heights[i] = q[i] / m.heightScale + m.heightBase;
   const solid = new MeshBuilder(), fence = new MeshBuilder(), col = new ColliderBuilder();
   addBuildings(raw, m, solid, col);
+  addMeasured(raw, m, solid, col);
   addBarriers(raw, m, solid, fence, col);
   addDecks(raw, m, solid, col);
   return {

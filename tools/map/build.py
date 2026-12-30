@@ -10,6 +10,7 @@ import numpy as np
 import shapely
 
 from twb import buildings as bl
+from twb import lod2
 from twb import props as pr
 from twb import roads as rd
 from twb import surfaces as sf
@@ -59,13 +60,17 @@ def main(name):
     else:
         dem = copernicus_ground(wide, [(b["geom"], b["h"] - b["base"]) for b in blds], woods, water, log)
 
+    for town in region.lod2:
+        blds = lod2.merge(lod2.load_cached(town, region.bounds(margin=50)), blds, dem.sample, log)
+
     ways, paths = rd.load_ways(data["segment"])
+    bl.indoor_tunnels(blds, ways)
     rd.fit_widths(ways, paths, [b["geom"] for b in blds if b["base"] < 3])
     ways = rd.split_over_cuts(ways)
     rd.solve_profiles(ways, dem, log)
     rd.finish_decks(ways)
     blds, phantoms = bl.drop_phantoms(bl.clear_cuts(blds, ways), ways)
-    blds = bl.open_passages(blds, ways)
+    blds = bl.open_passages(blds, ways, dem.sample)
     log(f"ways {len(ways)}, buildings {len(blds)}, dropped {phantoms} that stood on a street")
 
     terrain = Terrain(region, dem, ways, water, log)
@@ -134,8 +139,17 @@ def main(name):
         S["rail_xy"], S["rail_n"] = pack_rings(lines, cx, cz, CHUNK)
         S["rail_kind"] = np.array(kinds, "u1")
 
+        here = bin_b.get((cx, cz), [])
+        solid = [b for b in here if b.get("faces")]
+        lows = [min(b["z0"], float(terrain.sample(*shapely.get_coordinates(b["geom"]).T).min())) - 0.6 for b in solid]
+        xy, z, S["lod_n"], S["lod_faces"], S["lod_kind"] = lod2.pack(solid, lows)
+        S["lod_xy"] = pack_xy(np.concatenate(xy), cx, cz, CHUNK) if xy else np.zeros(0, "i2")
+        S["lod_z"] = zq(np.concatenate(z)) if z else np.zeros(0, "u2")
+
         rings, per, attr = [], [], []
-        for b in bin_b.get((cx, cz), []):
+        for b in here:
+            if b.get("faces"):
+                continue
             g = shapely.orient_polygons(b["geom"])
             rs = [shapely.get_coordinates(q)[:-1] for q in (g.exterior, *g.interiors)]
             z = terrain.sample(*rs[0].T)
@@ -199,8 +213,9 @@ def main(name):
         "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS,
         "propKinds": pr.PROPS,
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],
-        "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation},
-        "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation]],
+        "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation, "lod2": region.lod2},
+        "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation],
+                        *(["Building 3D model data 2026: Republic of Estonia Land and Spatial Development Board"] if region.lod2 else [])],
         "names": [""] + list(names),
         "chunks": chunks,
     }

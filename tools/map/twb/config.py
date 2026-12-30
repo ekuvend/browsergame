@@ -51,10 +51,13 @@ class Region:
     cz: tuple
     elevation: str = "landboard"  # or "copernicus", for places outside Estonia
 
+    lod2: tuple = ()  # municipalities with measured buildings
+
     @staticmethod
     def load(name):
         d = json.loads((ROOT / f"tools/map/regions/{name}.json").read_text())
-        return Region(d["id"], d["title"], tuple(d["cx"]), tuple(d["cz"]), d.get("elevation", "landboard"))
+        return Region(d["id"], d["title"], tuple(d["cx"]), tuple(d["cz"]), d.get("elevation", "landboard"),
+                      tuple(d.get("lod2", ())))
 
     def bounds(self, margin=0.0):
         """(minx, miny, maxx, maxy) in the pipeline frame."""

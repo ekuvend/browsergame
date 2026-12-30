@@ -7,6 +7,8 @@ licence of the game code.
   contributors, Overture Maps Foundation. Some footprints: Microsoft ML
   Buildings, Esri Community Maps. This derived database is shared under the
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- Most house shapes: building 3D model data 2026, Republic of Estonia Land and
+  Spatial Development Board (LOD2, downloaded 2026-12-30), same licence as below.
 - Heights: elevation data 2026, Republic of Estonia Land and Spatial Development
   Board (1 m terrain model, downloaded 2026-12-30), under its
   [open data licence](https://geoportaal.maaruum.ee/opendata-licence).

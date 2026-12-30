@@ -22,8 +22,8 @@ No drivable, open map of Tallinn was found. So we generate it.
 | [Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) | 30 m surface heights | Free with notice | Fallback for places outside Estonia (`"elevation": "copernicus"` in the region file) |
 | Mapzen terrain tiles (AWS) | Heights | Mixed | Rejected: 57 m at Toompea, real is about 48 |
 | [Land and Spatial Development Board heights](https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | 1 m bare-ground lidar model, EPSG:3301, 5 km sheets | [Open data licence](https://geoportaal.maaruum.ee/opendata-licence): commercial use allowed, name source and date | **Used.** Licence read |
-| [Land Board 3D buildings](https://geoportaal.maaamet.ee/eng/Download-3D-data-p837.html) | LOD1/LOD2, CityGML and OBJ | Free with credit (reported) | **Wanted**, same block |
-| OSM direct (Overpass) | `lanes`, `width`, roof tags | ODbL | Wanted: Overture drops lane counts |
+| [Land and Spatial Development Board 3D buildings](https://geoportaal.maaruum.ee/eng/spatial-data/geo3d/download-3d-data-p837.html) | LOD2, 49 816 buildings in Tallinn, mostly flown 2020 | Same open data licence | **Used** |
+| OSM direct (Overpass) | `lanes`, `width`, roof tags | ODbL | Wanted: Overture drops lane counts. Host allowed, but it resets the connection from the build machine |
 
 In the whole city box Overture holds 89 290 buildings (66 415 with height),
 65 815 street and rail segments, 41 074 single trees and 23 049 street lamps.
@@ -35,7 +35,8 @@ In the whole city box Overture holds 89 290 buildings (66 415 with height),
   from the measured ground.
 - **Road width:** only about 1 % of segments have one. The rest is a default per class,
   shrunk to fit mapped sidewalks and houses.
-- **Buildings:** 23 % in this region lack a height; floors or type fill in.
+- **Buildings:** 14 046 of about 18 600 in this region are measured. The rest is mostly
+  canopies, sheds and houses built after the flight; they are boxes from footprints.
 
 ## Engine
 

@@ -6,3 +6,4 @@ shapely>=2.0
 pyproj
 rasterio
 pillow
+pyogrio

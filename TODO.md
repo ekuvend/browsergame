@@ -8,8 +8,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Planned (next)
 
-- [ ] Lane counts and widths straight from OSM
-- [ ] Land Board LOD2 roofs where OSM has no roof shape
+- [ ] Lane counts and widths straight from OSM. Overpass resets the connection from the build machine; try again or use another extract
 - [ ] Merge manifests, so several regions can be built side by side
 - [ ] Next regions: Lasnamäe, Mustamäe, Kopli, Pirita
 - [ ] Pedestrian bridges over streets
@@ -24,10 +23,11 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Measured LOD2 houses, with passages cut through
 - [x] 1 m lidar ground from the Land and Spatial Development Board
 - [x] Visual inspection of about 100 spots in six city sectors, findings checked and fixed
 - [x] Research: maps, data, licences, engines, physics
-- [x] Map pipeline and first region (495 chunks, 5.3 MB)
+- [x] Map pipeline and first region (495 chunks, 9.1 MB with measured houses)
 - [x] Chunk streaming in workers; no missing ground at 144 km/h
 - [x] Ground, buildings, roofs, walls, trees, lamps, bridges
 - [x] Car: suspension, tyres, automatic gearbox, handbrake, reverse

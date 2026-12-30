@@ -3,5 +3,6 @@
   "title": "Tallinn city centre, Kalamaja, Kadriorg, Ülemiste",
   "comment": "Inclusive chunk index bounds. x grows east, z grows south. One chunk is 256 m.",
   "cx": [-10, 15],
-  "cz": [-9, 11]
+  "cz": [-9, 11],
+  "lod2": ["Tallinn"]
 }

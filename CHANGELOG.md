@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Real ground: Land and Spatial Development Board 1 m lidar model instead of the 30 m surface model. Toompea, the klint, the Laagna tee channel and road cuts have their true shape
+- Real houses: 14 046 measured LOD2 buildings (walls, roof planes, spires) replace most boxes. Mapped footprints stay for new houses and canopies
+- Passages are cut through measured houses, for example the gate at the end of Pikk
 - Railway bridges are bridges now (the flag was read only at the middle of each line)
 - Rough steps on streets 9 to 2
 - Opened passages where lanes run through a building and the source has no tunnel tag (blocked spots on all lanes 198 to 134)

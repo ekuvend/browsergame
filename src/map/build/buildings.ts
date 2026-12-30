@@ -20,6 +20,13 @@ const LOOK: Record<string, [Rgb[], number]> = {
   civic: [PLASTER, STYLE.homes], sacral: [LIMESTONE, STYLE.stone], canopy: [METAL, STYLE.plain],
 };
 
+/** Wall colour and window style. The seed keeps them stable between visits. */
+export function lookOf(kind: string, seedX: number, seedZ: number, height: number): { color: Rgb; style: number } {
+  const [palette, look] = LOOK[kind] ?? LOOK.generic;
+  const seed = Math.abs(Math.imul(seedX | 0, 73856093) ^ Math.imul(seedZ | 0, 19349663));
+  return { color: palette[seed % palette.length], style: height < 2.6 ? STYLE.plain : look };
+}
+
 /** Sutherland–Hodgman against one half plane. */
 function clip(ring: Ring, [a, b, c]: Plane): Ring {
   const out: Ring = [];
@@ -123,10 +130,7 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
     const y0 = h(attr[b * 4]), top = h(attr[b * 4 + 1]), rh = attr[b * 4 + 2] / m.heightScale;
     const shape = m.roofShapes[attr[b * 4 + 3] & 255];
     const kind = m.buildingKinds[attr[b * 4 + 3] >> 8];
-    const [palette, look] = LOOK[kind] ?? LOOK.generic;
-    const seed = Math.abs(Math.imul((rings[0][0] * 64) | 0, 73856093) ^ Math.imul((rings[0][1] * 64) | 0, 19349663));
-    const color = palette[seed % palette.length];
-    const style = top - y0 < 2.6 ? STYLE.plain : look;
+    const { color, style } = lookOf(kind, rings[0][0] * 64, rings[0][1] * 64, top - y0);
     const pitched = shape !== 'flat' && rings.length === 1;
     const eave = pitched ? top - rh : top;
 

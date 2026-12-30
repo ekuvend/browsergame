@@ -3,6 +3,8 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from .lod2 import cut_passage
+
 ROOFS = ["flat", "gabled", "hipped", "pyramidal", "skillion", "round"]
 ROOF_ALIAS = {"half_hipped": "hipped", "mansard": "hipped", "gambrel": "gabled",
               "saltbox": "gabled", "dome": "pyramidal"}
@@ -86,6 +88,17 @@ def load_buildings(bld, parts):
     return out
 
 
+def indoor_tunnels(blds, ways):
+    """A "tunnel" that lies under a house, not under ground, is a passage."""
+    geoms = np.array([b["geom"] for b in blds])
+    tree = shapely.STRtree(geoms)
+    for w in ways:
+        if w.cut:
+            hit = tree.query(w.line, predicate="intersects")
+            if shapely.length(shapely.intersection(w.line, shapely.union_all(geoms[hit]))) > 0.8 * w.line.length:
+                w.level, w.covered = 0, True
+
+
 def clear_cuts(blds, ways):
     """Tunnels are open cuts here, so what stands on their roof has no ground."""
     zones = [shapely.buffer(w.line, w.width / 2 + 1, cap_style="flat") for w in ways if w.cut]
@@ -98,7 +111,7 @@ def clear_cuts(blds, ways):
         if g.intersects(zone):
             for p in shapely.get_parts(g.difference(zone)):
                 if p.geom_type == "Polygon" and p.area > max(12, 0.3 * g.area):
-                    out.append(dict(b, geom=p, roof=0, rh=0.0))
+                    out.append(dict(b, geom=p, roof=0, rh=0.0, faces=None))
         else:
             out.append(b)
     return out
@@ -123,7 +136,8 @@ def _unmapped_passages(blds, ways):
     """Lanes that enter a house on one side and leave on the other.
 
     The source often lacks the "tunnel" tag there. A lane that ends inside
-    is a garage door or a loading bay and stays closed.
+    is a garage door or a loading bay and stays closed. A public street never
+    ends in a house, so there the end does not matter.
     """
     lanes = [w for w in ways if w.cls != "rail" and not (w.covered or w.deck or w.cut)]
     lines, geoms = np.array([w.line for w in lanes]), np.array([b["geom"] for b in blds])
@@ -131,7 +145,7 @@ def _unmapped_passages(blds, ways):
     out = []
     for g, k in zip(geoms[i], j):
         core = g.buffer(-0.3)
-        if any(core.contains(p) for p in shapely.points(shapely.get_coordinates(lines[k])[[0, -1]])):
+        if lanes[k].cls in ("service", "unknown", "track") and any(core.contains(p) for p in shapely.points(shapely.get_coordinates(lines[k])[[0, -1]])):
             continue
         for part in shapely.get_parts(shapely.intersection(lines[k], g)):
             if part.geom_type == "LineString" and 0.5 < part.length < 45:
@@ -139,7 +153,7 @@ def _unmapped_passages(blds, ways):
     return out
 
 
-def open_passages(blds, ways):
+def open_passages(blds, ways, ground):
     """Lift the part of a building that a mapped passage runs through."""
     zones = [shapely.buffer(w.line, w.width / 2 + 0.6, cap_style="square") for w in ways if w.covered]
     zones += _unmapped_passages(blds, ways)
@@ -153,9 +167,14 @@ def open_passages(blds, ways):
             out.append(b)
             continue
         zone = shapely.union_all([zones[i] for i in hit])
+        if b.get("faces"):
+            p = shapely.get_coordinates(zone.intersection(b["geom"]))
+            if len(p):
+                out.append(cut_passage(b, zone, float(ground(*p.T).max()) + PASSAGE))
+                continue
         lifted = min(PASSAGE, max(b["h"] - 0.6, 3.2))
         for part, base in ((b["geom"].difference(zone), b["base"]), (b["geom"].intersection(zone), lifted)):
             for g in shapely.get_parts(part):
                 if g.geom_type == "Polygon" and g.area > 1 and b["h"] > base:
-                    out.append(dict(b, geom=g, base=base, roof=0, rh=0.0))
+                    out.append(dict(b, geom=g, base=base, roof=0, rh=0.0, faces=None))
     return out
