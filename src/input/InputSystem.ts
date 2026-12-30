@@ -1,6 +1,6 @@
 import type { Controls } from '../vehicle/Vehicle';
 
-export type Action = 'reset' | 'camera' | 'debug' | 'help' | 'spawn' | 'pause';
+export type Action = 'reset' | 'camera' | 'debug' | 'help' | 'spawn' | 'pause' | 'up' | 'down' | 'auto' | 'lights' | 'time' | 'mute' | 'horn';
 
 /** A device that can drive. Add a gamepad or wheel by writing another one. */
 export interface InputDevice {
@@ -9,6 +9,7 @@ export interface InputDevice {
 
 const ACTIONS: Record<string, Action> = {
   KeyR: 'reset', KeyC: 'camera', F3: 'debug', KeyH: 'help', KeyT: 'spawn', KeyP: 'pause',
+  KeyE: 'up', KeyQ: 'down', KeyG: 'auto', KeyL: 'lights', KeyN: 'time', KeyM: 'mute', KeyB: 'horn',
 };
 
 /** Reads by physical key, so the layout (EST, US, ...) does not matter. */
@@ -36,6 +37,7 @@ export class Keyboard implements InputDevice {
     out.throttle = this.any('KeyW', 'ArrowUp');
     out.brake = this.any('KeyS', 'ArrowDown');
     out.steer = this.any('KeyD', 'ArrowRight') - this.any('KeyA', 'ArrowLeft');
+    out.clutch = this.any('ShiftLeft', 'ShiftRight') === 1;
     out.handbrake = this.any('Space') === 1;
   }
 }

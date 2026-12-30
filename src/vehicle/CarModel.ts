@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import type { NightLights } from '../render/NightLights';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+/** Numbers a painted car needs beyond its shape. */
+export interface Dress {
+  paint: number;
+  /** 0 clean .. 1 a winter without a wash. */
+  dirt: number;
+  snow: boolean;
+  /** Half track and half wheelbase, m. */
+  track: number;
+  base: number;
+  hub: number;
+  steering?: number;
+}
+
+const GRIME = /* glsl */ `
+  float gh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  float gn(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }`;
+
+/** Road salt and slush: thick on the sills and behind the wheels, a veil above. */
+export function grime(m: THREE.MeshStandardMaterial, amount: number, night?: NightLights, prisms = false): void {
+  m.onBeforeCompile = (s) => {
+    if (!amount) return night?.patch(s);
+    s.uniforms.dirt = { value: amount };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCar;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCar; uniform float dirt;${GRIME}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float gA = gn(vCar * vec3(5.0, 4.0, 5.0)), gB = gn(vCar * vec3(60.0, 38.0, 60.0)), gC = gn(vCar * vec3(160.0));
+        float low = 1.0 - smoothstep(0.18, 0.78 + gA * 0.25, vCar.y);
+        float tail = smoothstep(1.7, 2.3, vCar.z) * 0.55;
+        float film = clamp((low * 0.85 + tail + 0.05) * (0.55 + 0.6 * gA) + (gB - 0.5) * 0.35 * (low + tail) + (gC - 0.55) * 0.12, 0.0, 1.0) * dirt;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.165, 0.155), film * 0.8);
+        roughnessFactor = mix(roughnessFactor, 0.92, film);
+        ${prisms ? `// Moulded plastic: small prisms catch the light.
+        vec2 pr = abs(fract(vec2(vCar.x * 70.0 + vCar.z * 70.0, vCar.y * 90.0)) - 0.5);
+        float fade_ = 1.0 - smoothstep(0.3, 1.0, fwidth(vCar.y) * 90.0);
+        diffuseColor.rgb *= mix(1.0, 0.62 + 1.1 * pr.x * pr.y * 4.0 + 0.3 * pr.y, fade_);` : ''}`)
+      .replace('#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>\n')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= 1.0 - film;
+          material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.6, film);
+        #endif`);
+    night?.patch(s);
+  };
+  m.customProgramCacheKey = () => `car${m.type}${amount > 0}${!!night}${prisms}`;
+}
+
+export type CarMaterials = Record<string, THREE.MeshStandardMaterial>;
+
+export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
+  const std = (color: number, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, vertexColors: true, ...extra });
+  const lamp = (color: number, glow = 0) => std(color, 0.12, 0, { emissive: color, emissiveIntensity: glow });
+  const paint = new THREE.MeshPhysicalMaterial({ color: d.paint, roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, vertexColors: true });
+  const m: CarMaterials = {
+    paint,
+    trim: std(0x16181a, 0.72), gap: std(0x050506, 0.95), chrome: std(0xc9ced2, 0.18, 1), chrome2: std(0x3a3d40, 0.4, 0.5),
+    interior: std(0x4a4c50, 0.85, 0, { envMapIntensity: 3 }), seat: std(0x3a3d42, 0.95, 0, { envMapIntensity: 2.4 }), plate: std(0xe8e9e6, 0.5),
+    headlight: std(0xe6eaee, 0.13, 0.75, { emissive: 0xfff1d6, emissiveIntensity: 0 }), bulb: std(0xdfe6ec, 0.1, 0.2, { emissive: 0xfff1d6, emissiveIntensity: 0 }),
+    housing: std(0x5b6064, 0.35, 0.5),
+    tail: lamp(0x7d0806, 0.18), amber: lamp(0xa83c04, 0.03), reverse: lamp(0xb9bec1),
+    lens: new THREE.MeshStandardMaterial({ color: 0xdfe8ee, roughness: 0.05, transparent: true, opacity: 0.25, depthWrite: false }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x0c1412, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
+    snow: new THREE.MeshStandardMaterial({ color: 0xeaf0f7, roughness: 0.95 }),
+    tyre: std(0x1a1b1c, 0.93), rim: std(0x9da2a6, 0.38, 0.8), steel: std(0x26282a, 0.6, 0.3), disc: std(0x6f6a66, 0.5, 0.8),
+  };
+  const dirty: Record<string, number> = { paint: 1, trim: 1, chrome2: 0.6, tail: 0.6, reverse: 0.6, amber: 0.6, plate: 0.6 };
+  for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], d.dirt * (dirty[k] ?? 0), night, k === 'tail' || k === 'amber' || k === 'reverse');
+  return m;
+}
+
+/** Estonian plate: blue band, three digits, three letters. */
+function plateTexture(text: string): THREE.Texture {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = 512; c.height = 112;
+  g.fillStyle = '#eceded'; g.fillRect(0, 0, 512, 112);
+  g.fillStyle = '#14389c'; g.fillRect(0, 0, 46, 112);
+  g.fillStyle = '#f0f2f5'; g.font = 'bold 22px Arial'; g.textAlign = 'center'; g.fillText('EST', 23, 98);
+  g.fillStyle = '#e8c52a';
+  for (let i = 0; i < 12; i++) { g.beginPath(); g.arc(23 + Math.cos(i * Math.PI / 6) * 14, 34 + Math.sin(i * Math.PI / 6) * 14, 2.2, 0, 7); g.fill(); }
+  g.fillStyle = '#111'; g.font = 'bold 92px "Arial Narrow", Arial'; g.fillText(text, 280, 89, 420);
+  g.strokeStyle = '#111'; g.lineWidth = 5; g.strokeRect(3, 3, 506, 106);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Two printed plates. `at` = height and z, front then rear. */
+export function plates(text: string, at: [number, number][], night?: NightLights): THREE.Group {
+  const m = new THREE.MeshStandardMaterial({ map: plateTexture(text), roughness: 0.45 }), g = new THREE.Group();
+  if (night) m.onBeforeCompile = (s) => night.patch(s);
+  at.forEach(([y, z], i) => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.512, 0.106), m);
+    p.position.set(0, y, z);
+    if (!i) p.rotation.y = Math.PI;
+    g.add(p);
+  });
+  return g;
+}
+
+/** Shapes of one car, shared by all copies of it. */
+export class CarModel {
+  constructor(readonly parts: Map<string, THREE.Object3D>) {}
+
+  /** Standing car with fixed wheels, for galleries and tests. */
+  readonly preview: Dress = { paint: 0x123a86, dirt: 0.45, snow: true, track: 0.708, base: 1.35, hub: 0.314 };
+
+  part(name: string, materials: CarMaterials): THREE.Group {
+    const src = this.parts.get(name), g = new THREE.Group();
+    src?.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const kind = (mesh.material as THREE.Material).name, copy = new THREE.Mesh(mesh.geometry, materials[kind] ?? materials.trim);
+      const clear = kind === 'glass' || kind === 'lens';
+      copy.castShadow = !clear && name !== 'cabin';
+      copy.receiveShadow = !clear;
+      copy.renderOrder = clear ? 6 : 0;
+      copy.name = kind;
+      g.add(copy);
+    });
+    if (src) g.position.copy(src.position);
+    return g;
+  }
+
+  assemble(d: Dress): THREE.Group {
+    const m = carMaterials(d), g = new THREE.Group();
+    for (const n of ['body', 'cabin', 'glass', 'steering', ...(d.snow ? ['snow'] : [])]) g.add(this.part(n, m));
+    g.add(plates('036 WTR', PLATES));
+    for (const z of [-1, 1]) for (const x of [-1, 1]) {
+      const w = this.part('wheel', m);
+      w.position.set(x * d.track, d.hub, z * d.base);
+      if (x < 0) w.rotation.y = Math.PI;
+      g.add(w);
+    }
+    return g;
+  }
+}
+
+/** Where the plates of the saloon hang. */
+export const PLATES: [number, number][] = [[0.415, -2.1365], [0.762, 2.2685]];
+
+const cache = new Map<string, Promise<CarModel>>();
+
+export function loadCar(url: string): Promise<CarModel> {
+  if (!cache.has(url)) cache.set(url, new GLTFLoader().loadAsync(url).then((f) => new CarModel(new Map(f.scene.children.map((c) => [c.name, c])))));
+  return cache.get(url)!;
+}

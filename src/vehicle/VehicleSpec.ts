@@ -29,6 +29,11 @@ export interface VehicleSpec {
     inertia: number;
     /** Drag torque at redline with closed throttle, Nm. */
     braking: number;
+    /** Most the clutch can carry, Nm. */
+    clutch: number;
+    /** Share of torque that survives gearbox and final drive. */
+    efficiency: number;
+    cylinders: number;
   };
   /** Forward ratios, first to last. */
   gears: number[];
@@ -55,4 +60,6 @@ export interface VehicleSpec {
   tyres: { grip: number; frontGrip: number };
   drag: number;
   paint: number;
+  /** File in public/cars, without .glb. */
+  model: string;
 }

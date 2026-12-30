@@ -15,6 +15,8 @@ export interface Controls {
   /** -1 left .. 1 right */
   steer: number;
   handbrake: boolean;
+  /** Pedal down: the engine turns free. */
+  clutch: boolean;
 }
 
 export interface WheelState {
@@ -57,7 +59,7 @@ export class Vehicle {
   readonly drivetrain: Drivetrain;
   /** Kerbs and deep snow; null on a plain test plate. */
   readonly snow: SnowContact | null;
-  readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false, clutch: false };
 
   /** Signed forward speed, m/s. */
   speed = 0;
@@ -202,7 +204,7 @@ export class Vehicle {
     // Nobody on the pedals and nearly stopped: hold the car, even on a hill.
     const parked = c.throttle + c.brake < 0.05 && this.v.lengthSq() < 0.6;
     const brake = parked ? 1 : back ? c.throttle : c.brake;
-    this.gas += clamp(gasWanted - this.gas, -dt * 8, dt * 3.5);
+    this.gas += clamp(gasWanted - this.gas, -dt * 8, dt * 5);
 
     // Before any impulse, since this writes the body's spin outright.
     // Only the spin that makes the slide worse is damped, so exits stay quick.
@@ -305,15 +307,17 @@ export class Vehicle {
     const axleSpeed = fd === 0 ? mean(false) : fd === 1 ? mean(true) : (mean(false) + mean(true)) / 2;
     // Handbrake opens the clutch, as a driver would.
     const ground = Math.hypot(this.v.x, this.v.z);
-    const over = Math.abs(axleSpeed) * R - ground - spec.spinAssist;
+    // Straight ahead the foot looks for grip; in a slide it lets the wheels spin.
+    const loose = Math.min(1, Math.abs(this.slipAngle) / 0.12 + Math.abs(c.steer));
+    const over = Math.abs(axleSpeed) * R - ground - spec.spinAssist * (0.3 + 0.7 * loose);
     const foot = spec.spinAssist ? clamp(1 - over / 4, 0.12, 1) : 1;
-    const torque = this.drivetrain.update(dt, c.handbrake ? 0 : this.gas * foot, axleSpeed, this.speed / R);
+    const torque = this.drivetrain.update(dt, this.gas * foot, axleSpeed, this.speed / R, c.handbrake || c.clutch);
 
     for (const w of this.wheels) {
       const share = w.front ? fd : 1 - fd;
       const other = this.wheels[w.front ? (w.side < 0 ? 1 : 0) : w.side < 0 ? 3 : 2];
       const lock = share > 0 ? clamp((other.spin - w.spin) * spec.lsd.rate, -spec.lsd.max, spec.lsd.max) : 0;
-      const engaged = c.handbrake ? 0 : this.drivetrain.reflectedInertia;
+      const engaged = this.drivetrain.reflectedInertia;
       const inertia = spec.wheel.inertia + (share * engaged) / 2;
       const drive = (torque * share) / 2 + lock;
       let stop = brake * spec.brakes.torque * (w.front ? spec.brakes.frontBias : 1 - spec.brakes.frontBias) / 2;

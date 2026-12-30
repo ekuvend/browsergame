@@ -3,7 +3,7 @@ import type { Vehicle } from '../vehicle/Vehicle';
 
 const KEYS: [string, string][] = [
   ['W A S D / arrows', 'drive'], ['Space', 'handbrake'], ['R', 'back on road'], ['T', 'next place'],
-  ['C', 'camera'], ['P', 'pause'], ['F3', 'numbers'], ['H', 'hide this'],
+  ['C', 'camera, also from inside'], ['Q E', 'gears by hand'], ['G', 'automatic gears'], ['Shift', 'clutch'], ['L', 'lights'], ['N', 'time of day'], ['B', 'horn'], ['M', 'sound'], ['P', 'pause'], ['F3', 'numbers'], ['H', 'hide this'],
 ];
 
 function el(cls: string, parent: HTMLElement, tag = 'div'): HTMLElement {
@@ -77,7 +77,7 @@ export class Hud {
   update(v: Vehicle): void {
     this.set(this.speed, String(Math.round(Math.abs(v.speed) * 3.6)));
     const g = v.drivetrain.gear;
-    this.set(this.gear, g < 0 ? 'R' : String(g));
+    this.set(this.gear, g < 0 ? 'R' : `${g}${v.drivetrain.manual ? 'M' : ''}`);
     const r = Math.min(1, v.drivetrain.rpm / v.spec.engine.redline);
     this.rev.style.transform = `scaleX(${r.toFixed(3)})`;
     this.rev.classList.toggle('hot', r > 0.92);

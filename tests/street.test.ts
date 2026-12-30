@@ -6,7 +6,7 @@ import { STYLE } from '../src/map/build/mesh';
 import { SnowField } from '../src/map/SnowField';
 import { SurfaceSampler, type GroundShape } from '../src/map/SurfaceSampler';
 import { GROUND_GROUPS } from '../src/physics/PhysicsWorld';
-import { BEATER } from '../src/vehicle/specs/beater';
+import { E36 } from '../src/vehicle/specs/e36';
 import { Vehicle } from '../src/vehicle/Vehicle';
 import { parseChunk, XY } from '../src/map/format';
 import { loadChunk, manifest, rawChunk } from './helpers';
@@ -174,13 +174,13 @@ describe('car in deep snow', () => {
     world.createCollider(RAPIER.ColliderDesc.cuboid(500, 1, 500).setTranslation(0, -1, 0).setCollisionGroups(GROUND_GROUPS));
     const snow = new SnowField(1024);
     snow.follow(0, 0);
-    const car = new Vehicle(world, BEATER, () => SURFACES.packed, {
+    const car = new Vehicle(world, E36, () => SURFACES.packed, {
       snow, shapeAt: (x, _y, z, o) => { o.hard = o.bank = o.loose = 0; shape(x, z, o); return o; },
     });
     world.step();
     car.place(0, 0, 0, 0);
     car.body.setLinvel({ x: 0, y: 0, z: -kmh / 3.6 }, true);
-    car.wheels.forEach((w) => (w.spin = kmh / 3.6 / BEATER.wheel.radius));
+    car.wheels.forEach((w) => (w.spin = kmh / 3.6 / E36.wheel.radius));
     let hardest = 0, highest = 0;
     for (let t = 0; t < seconds + reverse; t += PHYSICS.dt) {
       const before = car.speed;
@@ -225,8 +225,8 @@ describe('car in deep snow', () => {
     const { car, highest } = drive((_x, z, o) => { o.hard = 0.13 * Math.min(1, Math.max(0, (-z - 6) / 0.2)); }, 25, 2, 0.4);
     expect(car.position.z).toBeLessThan(-8);
     expect(car.speed * 3.6).toBeGreaterThan(12);
-    expect(car.position.y - BEATER.comHeight).toBeGreaterThan(0.08);
-    expect(highest - BEATER.comHeight).toBeLessThan(0.45);
+    expect(car.position.y - E36.comHeight).toBeGreaterThan(0.08);
+    expect(highest - E36.comHeight).toBeLessThan(0.45);
     expect(car.grounded).toBe(4);
   });
 });

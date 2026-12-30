@@ -2,16 +2,37 @@ import type { VehicleSpec } from './VehicleSpec';
 
 const RAD_TO_RPM = 60 / (2 * Math.PI);
 
-/** Engine, clutch-less automatic gearbox and final drive. */
+/**
+ * Engine, friction clutch, gearbox and final drive.
+ *
+ * The engine is a spinning mass of its own. While the clutch slips it only
+ * hands over friction torque; once both sides turn alike it locks and the
+ * engine's mass rides on the wheels. A robot foot works the clutch at walking
+ * pace and in shifts; the handbrake and the clutch key open it as well.
+ */
 export class Drivetrain {
-  rpm: number;
   /** -1 reverse, 1.. forward */
   gear = 1;
+  /** The driver picks the gears. */
+  manual = false;
+  /** Engine load as the ear hears it, -1 overrun .. 1 full. */
+  load = 0;
+  /** Counts gear changes, for the sound. */
+  shifts = 0;
+  /** Fuel is cut at the limiter. */
+  limited = false;
+  private omega: number;
+  private locked = false;
   private shifting = 0;
   private hold = 0;
+  private wanted = 1;
 
   constructor(private spec: VehicleSpec) {
-    this.rpm = spec.engine.idle;
+    this.omega = spec.engine.idle / RAD_TO_RPM;
+  }
+
+  get rpm(): number {
+    return this.omega * RAD_TO_RPM;
   }
 
   get ratio(): number {
@@ -21,15 +42,26 @@ export class Drivetrain {
 
   /** Engine mass as felt at one driven axle, kg m². */
   get reflectedInertia(): number {
-    return this.shifting > 0 ? 0 : this.spec.engine.inertia * this.ratio ** 2;
+    return this.locked ? this.spec.engine.inertia * this.ratio ** 2 : 0;
   }
 
   setDirection(reverse: boolean): void {
-    if (reverse !== this.gear < 0) {
-      this.gear = reverse ? -1 : 1;
-      this.shifting = this.spec.shiftTime;
-      this.hold = 0;
-    }
+    if (reverse !== this.wanted < 0) this.select(reverse ? -1 : 1);
+  }
+
+  /** One gear up or down, by hand. */
+  shift(step: 1 | -1): void {
+    this.manual = true;
+    if (this.wanted < 0) return;
+    this.select(Math.min(this.spec.gears.length, Math.max(1, this.wanted + step)));
+  }
+
+  private select(gear: number): void {
+    if (gear === this.wanted) return;
+    this.wanted = gear;
+    this.shifting = this.spec.shiftTime;
+    this.hold = 0;
+    this.shifts++;
   }
 
   private torqueAt(rpm: number): number {
@@ -44,41 +76,61 @@ export class Drivetrain {
   }
 
   /** Total axle torque, Nm. `axleSpeed` in rad/s, `roadSpeed` the wheel speed the car's motion alone would give. */
-  update(dt: number, throttle: number, axleSpeed: number, roadSpeed: number): number {
-    const e = this.spec.engine;
+  update(dt: number, throttle: number, axleSpeed: number, roadSpeed: number, open = false): number {
+    const e = this.spec.engine, idle = e.idle / RAD_TO_RPM, red = e.redline / RAD_TO_RPM;
     this.hold += dt;
-    this.shifting = Math.max(0, this.shifting - dt);
-    const wheelRpm = axleSpeed * this.ratio * RAD_TO_RPM;
-    // Slipping clutch near standstill: the engine may rev above the wheels.
-    const free = e.idle + throttle * 1700;
-    const target = Math.max(wheelRpm, free * (this.shifting > 0 ? 0.8 : 1), e.idle);
-    this.rpm += (Math.min(target, e.redline * 1.03) - this.rpm) * Math.min(1, dt * 18);
+    if (this.shifting > 0) {
+      this.shifting = Math.max(0, this.shifting - dt);
+      // The lever crosses neutral half way.
+      if (this.shifting < this.spec.shiftTime * 0.5) this.gear = this.wanted;
+    }
+    const wheel = axleSpeed * this.ratio;
+    if (!this.manual && this.gear > 0 && this.shifting === 0 && this.hold > 0.7) this.pickGear(throttle, wheel * RAD_TO_RPM, roadSpeed);
 
-    if (this.gear > 0 && this.shifting === 0 && this.hold > 0.7) this.pickGear(throttle, wheelRpm, roadSpeed);
-    if (this.shifting > 0) return 0;
+    // The limiter cuts fuel until the revs fall a little, so it stutters.
+    if (this.omega > red) this.limited = true;
+    else if (this.omega < red * 0.975) this.limited = false;
+    // Off the gas between gears; a short blip when going down.
+    const blip = this.shifting > 0 && wheel > this.omega && !open ? 0.7 : 0;
+    const gas = this.limited ? 0 : this.shifting > 0 ? blip : throttle;
+    const idler = Math.max(0, Math.min(1, (idle * 1.06 - this.omega) / (idle * 0.12)));
+    const push = this.torqueAt(this.rpm) * Math.max(gas, idler * 0.35);
+    const drag = e.braking * (0.25 + (0.75 * this.omega) / red) * (1 - gas);
+    const engine = push - (this.omega > idle ? drag : 0);
+    this.load += ((gas > 0.02 ? gas : this.omega > idle * 1.4 ? -this.omega / red : 0) - this.load) * Math.min(1, dt * 25);
 
-    const cut = wheelRpm > e.redline ? 0 : 1;
-    const drive = this.torqueAt(this.rpm) * throttle * cut * 0.88;
-    const closed = 1 - throttle;
-    // Engine braking fades out as the clutch opens near idle.
-    const drag = -e.braking * closed * Math.min(1, Math.max(0, (wheelRpm - e.idle) / (e.redline * 0.6)));
-    return (drive + drag) * this.ratio;
+    const free = open || this.shifting > 0;
+    if (free || wheel < idle * 1.02) this.locked = false;
+    if (this.locked) {
+      this.omega = Math.max(idle * 0.7, wheel);
+      return engine * this.ratio * e.efficiency;
+    }
+
+    let clutch = 0;
+    if (!free) {
+      // Bites harder as the revs rise, as a foot does when pulling away.
+      const bite = Math.max(0, Math.min(1, (this.omega - idle * (0.95 + gas * 1.7)) / (idle * 1.3)));
+      const cap = e.clutch * (this.wanted > 1 || wheel > idle ? 1 : bite);
+      const slip = this.omega - wheel;
+      // No more torque than makes both sides equal within this step.
+      const equal = Math.abs(slip) * (e.inertia / dt) * 0.5 + Math.abs(engine);
+      clutch = Math.sign(slip) * Math.min(cap, equal);
+      if (gas < 0.02 && this.omega < idle * 1.1) clutch = 0;
+    }
+    const before = this.omega - wheel;
+    this.omega = Math.max(idle * 0.7, this.omega + ((engine - clutch) / e.inertia) * dt);
+    if (!free && wheel > idle * 1.05 && (Math.abs(this.omega - wheel) < 12 || before * (this.omega - wheel) < 0)) this.locked = true;
+    return clutch * this.ratio * e.efficiency;
   }
 
   private pickGear(throttle: number, wheelRpm: number, roadSpeed: number): void {
     const { gears, final, engine } = this.spec;
-    const up = 2600 + throttle * 3500;
-    const down = 1300 + throttle * 1300;
+    const up = 2500 + throttle * (engine.redline - 2650);
+    const down = 1250 + throttle * 1500;
     const roadRpm = Math.abs(roadSpeed) * gears[this.gear - 1] * final * RAD_TO_RPM;
-    let next = this.gear;
     // Shift up on wheel speed only while the wheels are near road speed or
     // the limiter is close; else a drift would hunt through the gears.
-    if (this.gear < gears.length && wheelRpm > up && (roadRpm > up * 0.62 || wheelRpm > engine.redline * 0.97)) next++;
-    else if (this.gear > 1 && wheelRpm < down && (roadRpm * gears[this.gear - 2]) / gears[this.gear - 1] < up * 0.85) next--;
-    if (next !== this.gear) {
-      this.gear = next;
-      this.shifting = this.spec.shiftTime;
-      this.hold = 0;
-    }
+    if (this.gear < gears.length && wheelRpm > up && (roadRpm > up * 0.62 || wheelRpm > engine.redline * 0.985)) this.select(this.gear + 1);
+    else if (this.gear > 1 && wheelRpm < down && (roadRpm * gears[this.gear - 2]) / gears[this.gear - 1] < up * 0.85) this.select(this.gear - 1);
   }
 }

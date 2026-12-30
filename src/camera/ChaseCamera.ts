@@ -7,8 +7,11 @@ import type { Vehicle } from '../vehicle/Vehicle';
 const VIEWS = [
   { distance: 5.6, height: 1.75, look: 0.75 },
   { distance: 8.5, height: 3.0, look: 0.8 },
-  { distance: -0.1, height: 0.95, look: 0.85 }, // bonnet
+  { distance: -1, height: 0, look: 0 }, // driver's seat
+  { distance: -2, height: 1.02, look: 0.85 }, // bonnet
 ];
+
+const clamp = (v: number, m: number) => THREE.MathUtils.clamp(v, -m, m);
 
 /** Third-person camera. It follows where the car is going more than where it
  *  points, so a drift shows the side of the car. */
@@ -20,9 +23,18 @@ export class ChaseCamera implements System {
   private rot = new THREE.Quaternion();
   private dir = new THREE.Vector3();
   private target = new THREE.Vector3();
+  private lastV = new THREE.Vector3();
+  private head = new THREE.Vector3();
+  private back = new THREE.Quaternion();
+  private turn = new THREE.Euler();
+  private look = 0;
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
-  constructor(readonly camera: THREE.PerspectiveCamera, private vehicle: Vehicle, private world: RAPIER.World) {}
+  constructor(readonly camera: THREE.PerspectiveCamera, private vehicle: Vehicle, private world: RAPIER.World, private eye: THREE.Vector3) {}
+
+  get inside(): boolean {
+    return VIEWS[this.view].distance === -1;
+  }
 
   next(): void {
     this.view = (this.view + 1) % VIEWS.length;
@@ -39,12 +51,23 @@ export class ChaseCamera implements System {
     v.pose(alpha, this.pos, this.rot);
     const speed = Math.abs(v.speed);
     const cam = this.camera;
-    cam.fov += (THREE.MathUtils.clamp(58 + speed * 0.45, 58, 76) - cam.fov) * Math.min(1, dt * 3);
+    cam.fov += ((this.inside ? 68 : THREE.MathUtils.clamp(52 + speed * 0.5, 52, 74)) - cam.fov) * Math.min(1, dt * 3);
     cam.updateProjectionMatrix();
 
     if (view.distance < 0) {
-      cam.position.set(0, view.height - v.spec.comHeight, -0.45).applyQuaternion(this.rot).add(this.pos);
-      cam.quaternion.copy(this.rot);
+      if (this.inside) {
+        // The head leans against the push and looks into the slide.
+        const v2 = v.body.linvel(), k = Math.min(1, dt * 5);
+        this.dir.set(v2.x - this.lastV.x, v2.y - this.lastV.y, v2.z - this.lastV.z).divideScalar(Math.max(dt, 1e-3)).applyQuaternion(this.back.copy(this.rot).invert());
+        this.lastV.set(v2.x, v2.y, v2.z);
+        this.head.lerp(this.target.set(clamp(-this.dir.x, 8) * 0.006, clamp(-this.dir.y, 12) * 0.002, clamp(-this.dir.z, 8) * 0.007), k);
+        this.look += (THREE.MathUtils.clamp(v.speed > 3 ? v.slipAngle * 0.6 + v.wheels[0].steer * 0.25 : 0, -0.7, 0.7) - this.look) * k;
+        cam.position.copy(this.eye).add(this.head).applyQuaternion(this.rot).add(this.pos);
+        cam.quaternion.copy(this.rot).multiply(this.back.setFromEuler(this.turn.set(-0.07, -this.look, 0, 'YXZ')));
+      } else {
+        cam.position.set(0, view.height - v.spec.comHeight, -0.62).applyQuaternion(this.rot).add(this.pos);
+        cam.quaternion.copy(this.rot);
+      }
       this.snap();
       return;
     }

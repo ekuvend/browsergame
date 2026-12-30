@@ -1,0 +1,17 @@
+<!doctype html><body style="margin:0;background:#888"><script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { loadCar } from '/src/vehicle/CarModel.ts';
+window.show = async (id, views) => {
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), W = innerWidth, H = innerHeight;
+  r.setSize(W, H); document.body.append(r.domElement); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true;
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x9aa4b0);
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.03).texture; s.environmentIntensity = .7;
+  const l = new THREE.DirectionalLight(0xffe2c0, 3); l.position.set(-4, 6, -5); l.castShadow = true; l.shadow.camera.left = l.shadow.camera.bottom = -4; l.shadow.camera.right = l.shadow.camera.top = 4; l.shadow.mapSize.set(2048, 2048); l.shadow.normalBias = .02; s.add(l);
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xaab0b8 })); g.receiveShadow = true; s.add(g);
+  const car = await loadCar(`/cars/${id}.glb`), o = car.assemble(car.preview); s.add(o);
+  const c = new THREE.PerspectiveCamera(35, 0, .05, 100);
+  r.setScissorTest(true);
+  views.forEach((v, i) => { const w = W / 2, h = 600, x = (i % 2) * w, y = H - h * (1 + (i >> 1)); r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); c.fov = v[1] === 1.16 ? 70 : 35; c.aspect = w / h; c.updateProjectionMatrix(); c.position.set(v[0], v[1], v[2]); c.lookAt(v[3], v[4], v[5]); r.render(s, c); });
+};
+</script></body>
