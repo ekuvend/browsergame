@@ -34,4 +34,5 @@ export const E36: VehicleSpec = {
   drag: 0.66,
   paint: 0x123a86,
   model: 'e36',
+  donor: '1999_bmw_m3_e36_coupe.glb',
 };

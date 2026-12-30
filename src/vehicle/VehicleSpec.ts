@@ -62,4 +62,6 @@ export interface VehicleSpec {
   paint: number;
   /** File in public/cars, without .glb. */
   model: string;
+  /** Model the player may put in public/cars/source. Drawn instead when it is there. */
+  donor?: string;
 }

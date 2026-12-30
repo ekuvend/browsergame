@@ -90,6 +90,7 @@ export class Game {
         view.setInside(this.chase.inside);
         this.sound.inside = this.chase.inside;
         view.update(dt, alpha);
+        view.wear.update(this.loop.paused ? 0 : dt, env.now.snowfall, false);
         this.tracks.update();
         spray.update(dt);
         env.setFocus(this.vehicle.position);
@@ -199,6 +200,7 @@ export class Game {
       if (!this.world.isSolid(wait.x, wait.z)) return;
       v.place(wait.x, Number.isNaN(wait.y) ? this.world.height(wait.x, wait.z) : wait.y, wait.z, wait.heading);
       this.chase.snap();
+      this.view.wear.clear();
       this.pendingSpawn = null;
       this.loop.paused = false;
       this.safeTimer = 0;

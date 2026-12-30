@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { NightLights } from '../render/NightLights';
+import { NOISE_GLSL, type Wear } from './Wear';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -16,34 +17,68 @@ export interface Dress {
   steering?: number;
 }
 
-const GRIME = /* glsl */ `
-  float gh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-  float gn(vec3 p) {
-    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z);
-  }`;
+export interface Coat {
+  /** Road dirt, 0..1. */
+  dirt: number;
+  night?: NightLights;
+  /** Moulded lamp plastic. */
+  prisms?: boolean;
+  wear?: Wear;
+  /** Undisturbed snow lies on level panels (for models without modelled snow). */
+  cover?: boolean;
+  /** This part belongs to a wheel; snow sits in its tread. Index into Wear.tyres. */
+  wheel?: number;
+  radius?: number;
+}
 
-/** Road salt and slush: thick on the sills and behind the wheels, a veil above. */
-export function grime(m: THREE.MeshStandardMaterial, amount: number, night?: NightLights, prisms = false): void {
+/** Road salt and slush: thick on the sills and behind the wheels, a veil above.
+ *  On top of that the snow the car collected on the way. */
+export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = false, wear, cover = false, wheel, radius = 0.314 }: Coat): void {
+  const wheeled = wheel !== undefined && !!wear;
   m.onBeforeCompile = (s) => {
-    if (!amount) return night?.patch(s);
-    s.uniforms.dirt = { value: amount };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCar;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCar; uniform float dirt;${GRIME}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    if (!dirt && !wheeled) return night?.patch(s);
+    s.uniforms.dirt = { value: dirt };
+    s.uniforms.uWear = wear?.body ?? { value: new THREE.Vector4() };
+    if (wheeled) s.uniforms.uPacked = wear.tyres[wheel];
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCar; varying vec3 vFace;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = position; vFace = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCar; varying vec3 vFace; uniform float dirt; uniform vec4 uWear; ${wheeled ? 'uniform float uPacked;' : ''}${NOISE_GLSL}`)
+      .replace('#include <roughnessmap_fragment>', wheeled ? `#include <roughnessmap_fragment>
+        float r_ = length(vCar.yz) / ${radius.toFixed(3)}, ang = atan(vCar.y, vCar.z);
+        vec3 roll_ = vec3(vCar.x * 26.0, vCar.yz * 26.0);
+        float gA = gn(roll_), gB = gn(roll_ * 4.3), tread = smoothstep(0.93, 0.985, r_), wall = smoothstep(0.62, 0.74, r_) * (1.0 - tread);
+        float well = smoothstep(0.66, 0.5, r_) * smoothstep(0.2, 0.45, r_) + smoothstep(0.02, 0.10, 0.09 - abs(vCar.x)) * 0.35;
+        // Tread blocks: the grooves fill first.
+        float block = step(0.32, fract(ang * 12.0 + sign(vCar.x) * vCar.x * 14.0)) * step(0.25, fract(vCar.x * 26.0 + 0.5));
+        float fill = uPacked * (tread * (1.25 - 0.55 * block) + wall * 0.75 + well * 0.6);
+        float packed_ = smoothstep(0.42, 0.62, fill + (gA - 0.5) * 0.5 + (gB - 0.5) * 0.3) * step(0.02, uPacked);
+        float film = clamp(wall * 0.55 + tread * 0.4 + 0.3 * gA, 0.0, 1.0) * dirt;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.145, 0.135), film * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90) * (0.82 + 0.18 * gB), packed_);
+        roughnessFactor = mix(mix(roughnessFactor, 0.9, film), 0.95, packed_);
+        roughnessFactor = mix(roughnessFactor, 0.32, uWear.w * tread * (1.0 - packed_));
+        #ifdef USE_METALNESSMAP
+        #endif` : `#include <roughnessmap_fragment>
         float gA = gn(vCar * vec3(5.0, 4.0, 5.0)), gB = gn(vCar * vec3(60.0, 38.0, 60.0)), gC = gn(vCar * vec3(160.0));
         float low = 1.0 - smoothstep(0.18, 0.78 + gA * 0.25, vCar.y);
         float tail = smoothstep(1.7, 2.3, vCar.z) * 0.55;
         float film = clamp((low * 0.85 + tail + 0.05) * (0.55 + 0.6 * gA) + (gB - 0.5) * 0.35 * (low + tail) + (gC - 0.55) * 0.12, 0.0, 1.0) * dirt;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.165, 0.155), film * 0.8);
+        // Powder: on the tail, behind each wheel, on the nose after a snow bank.
+        float behind = max(smoothstep(-1.15, -0.75, vCar.z) * smoothstep(0.3, -0.6, vCar.z), smoothstep(1.5, 1.9, vCar.z));
+        float where = uWear.x * smoothstep(1.55, 2.2, vCar.z) * (1.15 - 0.55 * smoothstep(0.45, 1.05, vCar.y))
+          + uWear.y * behind * (1.0 - smoothstep(0.35, 0.95, vCar.y)) + uWear.z * smoothstep(-1.75, -2.1, vCar.z) * 1.2;
+        float snowy = smoothstep(0.38, 0.75, where + (gA - 0.5) * 0.5 + (gB - 0.5) * 0.35 + (gC - 0.5) * 0.15) * step(0.02, where);
+        ${cover ? `float big = gn(vCar * vec3(2.1, 1.0, 1.7) + 7.0), flat_ = smoothstep(0.78, 0.94, normalize(vFace).y) * smoothstep(0.78, 0.9, vCar.y);
+        snowy = max(snowy, smoothstep(0.47, 0.56, flat_ * (0.26 + 0.6 * big + 0.2 * gA + 0.14 * gB)));` : ''}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90), snowy);
+        film = max(film, snowy);
         roughnessFactor = mix(roughnessFactor, 0.92, film);
-        ${prisms ? `// Moulded plastic: small prisms catch the light.
+        ${prisms ? `// Small prisms catch the light.
         vec2 pr = abs(fract(vec2(vCar.x * 70.0 + vCar.z * 70.0, vCar.y * 90.0)) - 0.5);
         float fade_ = 1.0 - smoothstep(0.3, 1.0, fwidth(vCar.y) * 90.0);
         diffuseColor.rgb *= mix(1.0, 0.62 + 1.1 * pr.x * pr.y * 4.0 + 0.3 * pr.y, fade_);` : ''}`)
-      .replace('#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>\n')
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - ${wheeled ? 'max(film * 0.7, packed_)' : 'film'};`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
           material.clearcoat *= 1.0 - film;
@@ -51,12 +86,12 @@ export function grime(m: THREE.MeshStandardMaterial, amount: number, night?: Nig
         #endif`);
     night?.patch(s);
   };
-  m.customProgramCacheKey = () => `car${m.type}${amount > 0}${!!night}${prisms}`;
+  m.customProgramCacheKey = () => `car${m.type}${dirt > 0}${!!night}${prisms}${cover}${wheeled}${radius}`;
 }
 
 export type CarMaterials = Record<string, THREE.MeshStandardMaterial>;
 
-export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
+export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMaterials {
   const std = (color: number, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, vertexColors: true, ...extra });
   const lamp = (color: number, glow = 0) => std(color, 0.12, 0, { emissive: color, emissiveIntensity: glow });
@@ -74,7 +109,7 @@ export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
     tyre: std(0x1a1b1c, 0.93), rim: std(0x9da2a6, 0.38, 0.8), steel: std(0x26282a, 0.6, 0.3), disc: std(0x6f6a66, 0.5, 0.8),
   };
   const dirty: Record<string, number> = { paint: 1, trim: 1, chrome2: 0.6, tail: 0.6, reverse: 0.6, amber: 0.6, plate: 0.6 };
-  for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], d.dirt * (dirty[k] ?? 0), night, k === 'tail' || k === 'amber' || k === 'reverse');
+  for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], { dirt: d.dirt * (dirty[k] ?? 0), night, prisms: k === 'tail' || k === 'amber' || k === 'reverse', wear });
   // Light that enters through the windows bounces around the cabin; the sky map alone leaves it black.
   for (const k of ['interior', 'seat']) {
     const base = m[k].onBeforeCompile, key = m[k].customProgramCacheKey();
@@ -85,6 +120,13 @@ export function carMaterials(d: Dress, night?: NightLights): CarMaterials {
     m[k].customProgramCacheKey = () => key + 'in';
   }
   return m;
+}
+
+/** The same rubber and metal once per wheel, as each collects its own snow. */
+export function wheelMaterials(m: CarMaterials, i: number, dirt: number, wear: Wear, night?: NightLights): CarMaterials {
+  const out = { ...m };
+  for (const k of ['tyre', 'rim', 'steel']) grime((out[k] = m[k].clone()), { dirt, night, wear, wheel: i });
+  return out;
 }
 
 /** Estonian plate: blue band, three digits, three letters. */

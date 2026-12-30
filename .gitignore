@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 .venv/
 *.log
+
+# Models the owner downloads for their own machine. Licence or origin not fit for this public repo.
+public/cars/source/

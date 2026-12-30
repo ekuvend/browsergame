@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { carMaterials, loadCar, plates, PLATES, type CarMaterials } from './CarModel';
+import { carMaterials, loadCar, plates, PLATES, wheelMaterials, type CarMaterials } from './CarModel';
+import { loadDonor, type DonorCar } from './DonorCar';
 import type { NightLights } from '../render/NightLights';
 import { Gauges } from './Gauges';
 import type { Vehicle } from './Vehicle';
+import { Wear } from './Wear';
 
 const SOFT = /* glsl */ `varying vec2 u; uniform float strength;
   void main() { vec2 a = smoothstep(1.0, 0.45, abs(u)); gl_FragColor = vec4(0.03, 0.04, 0.06, strength * a.x * a.y); }`;
@@ -22,6 +24,12 @@ export class VehicleView {
   private gauges: Gauges;
   private shell = new THREE.Group();
   private outside: THREE.Object3D[] = [];
+  /** Own shell: drawn from the seat, and from outside too when there is no donor. */
+  private inner = new THREE.Group();
+  private donor: DonorCar | null = null;
+  private donorShell = new THREE.Group();
+  private spinning: { own: THREE.Object3D; donor: THREE.Object3D | null }[] = [];
+  readonly wear: Wear;
   private turn = 0;
 
   /** Soft contact shadow. The sun shadow is missing in shade; this is not. */
@@ -34,9 +42,10 @@ export class VehicleView {
 
   constructor(private vehicle: Vehicle, private world: NightLights) {
     const s = vehicle.spec, mid = (s.axleRear - s.axleFront) / 2;
-    this.materials = carMaterials({ paint: s.paint, dirt: 0.45, snow: true, track: s.track / 2, base: 0, hub: s.wheel.radius }, world);
+    this.materials = carMaterials({ paint: s.paint, dirt: 0.45, snow: true, track: s.track / 2, base: 0, hub: s.wheel.radius }, world, (this.wear = new Wear(vehicle)));
     // The model stands on the road, centred between the axles.
     this.shell.position.set(0, -s.comHeight, mid);
+    this.shell.add(this.inner, this.donorShell);
     this.group.add(this.shell, this.contact);
     this.contact.scale.set(s.body.width * 1.25, 1, s.body.length * 1.12);
     this.contact.position.z = mid;
@@ -54,26 +63,45 @@ export class VehicleView {
   }
 
   async load(baseUrl: string): Promise<void> {
-    const model = await loadCar(`${baseUrl}cars/${this.vehicle.spec.model}.glb`), m = this.materials;
+    const { spec } = this.vehicle, m = this.materials;
+    const [model, donor] = await Promise.all([
+      loadCar(`${baseUrl}cars/${spec.model}.glb`),
+      spec.donor ? loadDonor(`${baseUrl}cars/source/${spec.donor}`, m, spec.wheel.radius, this.world, this.wear) : null,
+    ]);
     for (const n of ['body', 'cabin', 'glass', 'snow']) {
       const part = model.part(n, m);
-      this.shell.add(part);
+      this.inner.add(part);
       if (n === 'glass') this.outside.push(part);
     }
-    this.shell.add(plates('036 WTR', PLATES, this.world));
+    this.inner.add(plates('036 WTR', PLATES, this.world));
     this.steering = model.part('steering', m);
     this.shell.add(this.steering);
+    this.donor = donor;
+    if (donor) this.donorShell.add(donor.body, donor.glass, plates('036 WTR', donor.plates, this.world));
     this.wheels.forEach((g, i) => {
-      const w = model.part('wheel', m);
-      if (this.vehicle.wheels[i].side < 0) w.rotation.y = Math.PI;
+      const { side } = this.vehicle.wheels[i], w = model.part('wheel', wheelMaterials(m, i, 0.6, this.wear, this.world)), d = donor?.wheels[i] ?? null;
+      if (side < 0) w.rotation.y = Math.PI;
       g.add(w);
+      if (d) {
+        d.position.x = side * (donor!.track - spec.track / 2);
+        g.add(d);
+      }
+      this.spinning.push({ own: w, donor: d });
     });
+    this.setInside(false);
   }
 
-  /** From the driver's seat the tint would double and the soft shadow show through the floor. */
+  /** From the driver's seat the tint would double and the soft shadow show through the floor.
+   *  The own cabin has the finished dials and trim, so the seat view always uses it. */
   setInside(inside: boolean): void {
+    const own = inside || !this.donor;
     this.outside.forEach((o) => (o.visible = !inside));
-    this.gauges.mesh.visible = inside || this.gauges.mesh.visible;
+    this.inner.visible = own;
+    this.donorShell.visible = !own;
+    for (const w of this.spinning) {
+      w.own.visible = own;
+      if (w.donor) w.donor.visible = !own;
+    }
   }
 
   update(dt: number, alpha: number): void {
@@ -103,6 +131,14 @@ export class VehicleView {
     m.tail.emissiveIntensity = braking ? 5 : on ? 0.5 + this.night * 1.1 : 0.02;
     m.reverse.emissiveIntensity = back ? 2.5 : 0;
     m.amber.emissiveIntensity = on ? 0.12 + this.night * 0.25 : 0.02;
+    if (this.donor) {
+      const l = this.donor.lamps;
+      l.head.forEach((x) => (x.emissiveIntensity = on ? 1.2 + this.night * 3.5 : 0));
+      l.headGlow.forEach((x) => (x.opacity = on ? 0.5 + this.night * 0.5 : 0));
+      l.tail.forEach((x) => (x.emissiveIntensity = braking ? 2.4 : on ? 0.35 + this.night * 0.6 : 0));
+      l.tailGlow.forEach((x) => (x.opacity = on ? 0.25 + this.night * 0.45 : 0));
+      l.brakeGlow.forEach((x) => (x.opacity = braking ? 1 : 0));
+    }
     const beam = this.world.uniforms;
     beam.uBeamOn.value = on ? this.night * this.night * 2.4 : 0;
     beam.uBeamPos.value.set(0, 0.62 - v.spec.comHeight, -v.spec.body.length / 2).applyQuaternion(this.group.quaternion).add(this.group.position);
