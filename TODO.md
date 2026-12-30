@@ -22,7 +22,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Testing
 
-- [ ] **Frame rate on a real GPU.** Never measured. On the software renderer a frame went from about 100 to 420 ms on low and 150 to 870 ms on medium, against the first street-scene build. That overstates pixel cost, but it is dearer. Script time per frame stays near 5 ms. Compare `?q=low`, `medium`, `high`
+- [ ] **Frame rate on a real GPU.** Never measured. On the software renderer a frame went from about 100 to 420 ms on low and 150 to 870 ms on medium, against the build before the street scene. That overstates pixel cost, but it is dearer. Script time per frame stays near 5 ms. Compare `?q=low`, `medium`, `high`
 - [ ] Handling feel, played by a person. Tuned by simulation up to now
 - [ ] Snowbank feel, played by a person
 - [ ] E36 sound, heard by a person. Tests check pitch and level only

@@ -98,7 +98,7 @@ rpm and load. Nothing to license, and every rpm sounds different.
 road reflections, bloom, fog and tone mapping. The target's alpha says how wet a pixel is.
 Low draws straight to the screen, so its materials must not write alpha.
 Street lamps are one light texture around the car and headlights are maths in the
-shader (`NightLights.ts`), so 3,300 lamps cost no light sources.
+shader (`NightLights.ts`), so thousands of lamps cost no light sources.
 
 **Things added by rule.** `room.ts` answers "is there space here?" from the finished ground.
 Tram masts, furniture and parked cars ask it, in that order. They are dealt from a hash of the
