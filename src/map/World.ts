@@ -17,7 +17,7 @@ import { createStructureMaterials } from '../render/materials/structure';
 import type { BuiltChunk } from './build/chunk';
 import { ChunkLoader } from './ChunkLoader';
 import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
-import type { Manifest } from './format';
+import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
 import { SnowField } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
@@ -81,7 +81,7 @@ export class World implements System, SnowGround {
   static async load(baseUrl: string, scene: THREE.Scene, physics: PhysicsWorld, quality: Quality): Promise<World> {
     const [res, fleet] = await Promise.all([fetch(`${baseUrl}manifest.json`), loadFleet(`${baseUrl}../cars/fleet.glb`)]);
     if (!res.ok) throw new Error(`World manifest: ${res.status}`);
-    return new World(await res.json(), baseUrl, scene, physics, quality, fleet);
+    return new World(withOwnProps(await res.json()), baseUrl, scene, physics, quality, fleet);
   }
 
   get stats() {

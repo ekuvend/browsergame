@@ -1,6 +1,7 @@
 import earcut from 'earcut';
 import { RawChunk, XY, type Manifest } from '../format';
 import { lookOf, ROOF_SNOW } from './buildings';
+import { chimneys, dressWall, eaves } from './details';
 import { ColliderBuilder, MeshBuilder, STYLE, type Rgb } from './mesh';
 
 const HOLE = 0x8000;
@@ -95,6 +96,12 @@ function addFace(p: number[], g: number[], outer: number, holes: number[], y0: n
     mesh.tri(base + a, base + (ccw ? b : d), base + (ccw ? d : b));
   }
 
+  const homes = style === STYLE.homes || style === STYLE.timber || style === STYLE.panel;
+  if (homes && !isWall && ny > STEEP && ny < 0.985 && !holes.length) {
+    chimneys(mesh, p, outer, nx, nz);
+    eaves(mesh, p, outer, nx, ny, nz, floor);
+  }
+  if (homes && isWall && low < y0 + 0.1 && !holes.length) dressWall(mesh, { x: ux * u0 + (p[0] - (p[0] * ux + p[2] * uz) * ux), z: uz * u0 + (p[2] - (p[0] * ux + p[2] * uz) * uz), ux, uz, nx: nx / h, nz: nz / h, len: u1 - u0, floor, top, high: top - floor, g0, g1 }, color, style);
   if (!isWall || low > y0 + 0.1) return;
   // Only what a car can touch: a plain board as wide as the foot of the wall.
   const y1 = Math.min(top, y0 + TOUCH);

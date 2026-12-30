@@ -4,7 +4,10 @@ import { addMeasured } from './measured';
 import { buildMarks, type MarkData } from './marks';
 import { buildMask } from './mask';
 import { ColliderBuilder, MeshBuilder, type MeshData } from './mesh';
+import { addFurniture } from './furniture';
+import { addTramWires } from './overhead';
 import { parkCars } from './parked';
+import { Room } from './room';
 import { buildRelief } from './relief';
 import { addBarriers, addDecks } from './structures';
 
@@ -31,22 +34,20 @@ export interface BuiltChunk {
   ways: { xy: Float32Array<ArrayBuffer>; start: Uint32Array<ArrayBuffer>; name: Uint16Array<ArrayBuffer>; width: Float32Array<ArrayBuffer> };
 }
 
-function buildProps(raw: RawChunk, m: Manifest) {
+/** One thing standing on the map: kind, x, y, z, scale, yaw. */
+export type Placed = [kind: number, x: number, y: number, z: number, scale: number, yaw: number];
+
+function buildProps(raw: RawChunk, m: Manifest, extra: Placed[]) {
   const xy = raw.get('prop_xy'), z = raw.get('prop_z'), kind = raw.get('prop_kind'), scale = raw.get('prop_scale'), yaw = raw.get('prop_yaw');
+  const all: Placed[] = [...extra];
+  for (let i = 0; i < kind.length; i++)
+    all.push([kind[i], xy[i * 2] * XY, z[i] / m.heightScale + m.heightBase, xy[i * 2 + 1] * XY, scale[i] / 100, (yaw[i] / 256) * Math.PI * 2]);
   const counts = m.propKinds.map(() => 0);
-  for (let i = 0; i < kind.length; i++) counts[kind[i]]++;
+  for (const p of all) counts[p[0]]++;
   const propStart = [0];
   for (const c of counts) propStart.push(propStart[propStart.length - 1] + c);
-  const next = propStart.slice();
-  const props = new Float32Array(kind.length * 5);
-  for (let i = 0; i < kind.length; i++) {
-    const o = next[kind[i]]++ * 5;
-    props[o] = xy[i * 2] * XY;
-    props[o + 1] = z[i] / m.heightScale + m.heightBase;
-    props[o + 2] = xy[i * 2 + 1] * XY;
-    props[o + 3] = scale[i] / 100;
-    props[o + 4] = (yaw[i] / 256) * Math.PI * 2;
-  }
+  const next = propStart.slice(), props = new Float32Array(all.length * 5);
+  for (const [k, ...rest] of all) props.set(rest, next[k]++ * 5);
   return { props, propStart };
 }
 
@@ -77,8 +78,9 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addDecks(raw, m, solid, col);
   const { mask, fields } = buildMask(raw, m, maskSize);
   const relief = buildRelief(raw, m, maskSize, fields);
-  const props = buildProps(raw, m), collider = col.build();
-  const cars = parkCars(raw, m, { mask, relief: relief.data, size: maskSize, heights, walls: collider.vertices, props: props.props });
+  const collider = col.build(), room = new Room(m, { mask, relief: relief.data, size: maskSize, heights, walls: collider.vertices, props: buildProps(raw, m, []).props });
+  const props = buildProps(raw, m, [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)]);
+  const cars = parkCars(raw, m, room);
   return {
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),

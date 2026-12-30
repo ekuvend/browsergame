@@ -1,7 +1,6 @@
 import { RawChunk, XY, type Manifest } from '../format';
-import { bankProfile, BANK_SCALE, WALK_SCALE } from '../relief';
-import { SDF_SCALE, texelSize } from './mask';
 import { gridHeight } from './marks';
+import { dice, type Room } from './room';
 
 /** Numbers per car: x, y, z, yaw, pitch, roll, dice 0..1. */
 export const CAR_STRIDE = 7;
@@ -12,44 +11,14 @@ const AISLE = 550;
 /** Streets where people leave cars at the kerb. */
 const KERBSIDE = new Set(['residential', 'living_street', 'unclassified', 'tertiary']);
 
-/** Same number for the same place, whichever chunk asks. */
-function dice(x: number, z: number, salt: number): number {
-  let h = Math.imul(Math.round(x * 2), 374761393) ^ Math.imul(Math.round(z * 2), 668265263) ^ Math.imul(salt, 0x9e3779b1);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  return ((h ^ (h >>> 14)) >>> 0) / 4294967296;
-}
-
-interface Ground { mask: Uint8Array; relief: Uint8Array; size: number; heights: Float32Array; walls: Float32Array; props: Float32Array }
-
 /**
  * Cars on real parking aisles and along real side streets. Where the cars
  * stand is made up; where cars can stand is not. A place counts only when all
  * of the car fits: on paved ground or carriageway, off the pavement, clear of
  * walls, posts, trees, crossings and other cars.
  */
-export function parkCars(raw: RawChunk, m: Manifest, g: Ground): Float32Array<ArrayBuffer> {
-  const S = m.chunkSize, scale = 1 / texelSize(g.size, S), out: number[] = [];
-  const read = (px: Uint8Array, x: number, z: number, c: number) => {
-    const i = Math.min(g.size - 1, Math.max(0, Math.round(x * scale + 0.5))), j = Math.min(g.size - 1, Math.max(0, Math.round(z * scale + 0.5)));
-    return px[(j * g.size + i) * 4 + c];
-  };
-  const road = (x: number, z: number) => (read(g.mask, x, z, 0) - 128) / SDF_SCALE;
-  const pave = (x: number, z: number) => (read(g.mask, x, z, 1) - 128) / SDF_SCALE;
-  const walk = (x: number, z: number) => (read(g.relief, x, z, 3) - 128) / WALK_SCALE;
-
-  // Walls, fences and posts on a 1 m grid.
-  const n = S + 1, taken = new Uint8Array(n * n);
-  const block = (x: number, z: number) => {
-    if (x >= 0 && z >= 0 && x < n && z < n) taken[Math.floor(z) * n + Math.floor(x)] = 1;
-  };
-  const w = g.walls;
-  for (let i = 0; i + 11 < w.length; i += 12) {
-    const dx = w[i + 3] - w[i], dz = w[i + 5] - w[i + 2], k = Math.ceil(Math.hypot(dx, dz) * 2);
-    if (k > 1200) continue;
-    for (let q = 0; q <= k; q++) block(w[i] + (dx * q) / (k || 1), w[i + 2] + (dz * q) / (k || 1));
-  }
-  for (let i = 0; i < g.props.length; i += 5) block(g.props[i], g.props[i + 2]);
+export function parkCars(raw: RawChunk, m: Manifest, room: Room): Float32Array<ArrayBuffer> {
+  const S = m.chunkSize, heights = room.ground.heights, out: number[] = [];
 
   // Keep crossings and stop lines free.
   const paint = raw.get('mark_xy'), attr = raw.get('mark_attr'), free: [number, number][] = [];
@@ -63,12 +32,11 @@ export function parkCars(raw: RawChunk, m: Manifest, g: Ground): Float32Array<Ar
     const fx = Math.sin(yaw), fz = -Math.cos(yaw);
     for (const u of [-1, -0.5, 0, 0.5, 1])
       for (const v of [-1, 0, 1]) {
-        const px = x + fx * u * HALF_L - fz * v * HALF_W, pz = z + fz * u * HALF_L + fx * v * HALF_W, r = road(px, pz);
+        const px = x + fx * u * HALF_L - fz * v * HALF_W, pz = z + fz * u * HALF_L + fx * v * HALF_W, r = room.road(px, pz);
         if (kerb) {
           if (r < 0.02) return false;
-        } else if (r > -0.15 || pave(px, pz) < 0.05 || walk(px, pz) > -0.2 || bankProfile(read(g.relief, px, pz, 0) / BANK_SCALE, -r) > 0.08) return false;
-        const i = Math.floor(px), j = Math.floor(pz);
-        for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (taken[Math.min(n - 1, Math.max(0, j + b)) * n + Math.min(n - 1, Math.max(0, i + a))]) return false;
+        } else if (r > -0.15 || room.pave(px, pz) < 0.05 || room.walk(px, pz) > -0.2 || room.bank(px, pz) > 0.08) return false;
+        if (!room.free(px, pz)) return false;
       }
     if (kerb && free.some(([a, b]) => Math.hypot(a - x, b - z) < 8)) return false;
     for (let i = 0; i < out.length; i += CAR_STRIDE) {
@@ -85,7 +53,7 @@ export function parkCars(raw: RawChunk, m: Manifest, g: Ground): Float32Array<Ar
     return true;
   };
   const put = (x: number, z: number, yaw: number) => {
-    const fx = Math.sin(yaw), fz = -Math.cos(yaw), h = (a: number, b: number) => gridHeight(g.heights, m, x + fx * a - fz * b, z + fz * a + fx * b);
+    const fx = Math.sin(yaw), fz = -Math.cos(yaw), h = (a: number, b: number) => gridHeight(heights, m, x + fx * a - fz * b, z + fz * a + fx * b);
     const front = h(1.35, 0), back = h(-1.35, 0), right = h(0, 0.75), left = h(0, -0.75);
     // Nobody parks on a cliff; the height grid is wrong there anyway.
     if (Math.abs(front - back) > 0.45 || Math.abs(right - left) > 0.25) return;

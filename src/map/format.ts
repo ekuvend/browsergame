@@ -69,3 +69,10 @@ export async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).arrayBuffer();
 }
+
+/** Kinds of props the game adds itself, after those in the map files. */
+export const OWN_PROPS = ['mast', 'shelter', 'bench', 'bin'];
+
+export function withOwnProps(m: Manifest): Manifest {
+  return { ...m, propKinds: [...m.propKinds, ...OWN_PROPS] };
+}

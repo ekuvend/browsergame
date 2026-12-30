@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { buildChunk, type BuiltChunk } from '../src/map/build/chunk';
-import type { Manifest } from '../src/map/format';
+import { withOwnProps, type Manifest } from '../src/map/format';
 
-export const manifest: Manifest = JSON.parse(readFileSync('public/world/manifest.json', 'utf8'));
+export const manifest: Manifest = withOwnProps(JSON.parse(readFileSync('public/world/manifest.json', 'utf8')));
 
 export function rawChunk(cx: number, cz: number): ArrayBuffer {
   const b = gunzipSync(readFileSync(`public/world/chunks/${cx}_${cz}.bin`));

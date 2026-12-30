@@ -59,10 +59,49 @@ function bareTreeTexture(): THREE.Texture {
   };
   // Town trees are pruned: no branch below 3 m, so cars pass under them.
   branch(s / 2, s, -Math.PI / 2, 150, 15);
-  // Transparent texels are black; give them bark colour so mipmaps do not darken.
-  const img = g.getImageData(0, 0, s, s), px = img.data;
-  for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 8) px.set([120, 112, 110, 0], i);
-  const t = new THREE.DataTexture(px, s, s);
+  return cutout(g, s, s, [120, 112, 110]);
+}
+
+/** Spruce with snow on its boughs, painted bough by bough from the top. */
+function spruceTexture(): THREE.Texture {
+  const w = 512, h = 1024, canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const g = canvas.getContext('2d')!;
+  let seed = 23;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.lineCap = 'round';
+  g.strokeStyle = '#3b312a'; g.lineWidth = 13;
+  g.beginPath(); g.moveTo(w / 2, h); g.lineTo(w / 2, 60); g.stroke();
+  // Low boughs first, so the upper ones lie on top.
+  for (let y = h - 90; y > 14; y -= 5.5 + (y / h) * 4) {
+    const reach = 10 + ((y - 14) / h) ** 0.9 * 236;
+    for (const side of [-1, 1]) {
+      const len = reach * (0.62 + 0.42 * rnd()), sag = len * (0.20 + 0.18 * rnd()), y0 = y - 6, tone = 26 + rnd() * 26;
+      const at = (t: number) => [w / 2 + side * len * t, y0 + sag * t * (1.5 - 0.5 * t)];
+      for (let t = 0.04; t < 1; t += 5.5 / len) {
+        const [x, by] = at(t), hang = (9 + 20 * rnd()) * (1 - t * 0.55);
+        g.strokeStyle = `rgb(${tone * 0.8 + rnd() * 10},${tone * 1.15 + rnd() * 14},${tone * 0.9 + rnd() * 8})`;
+        g.lineWidth = 3.2;
+        g.beginPath(); g.moveTo(x, by); g.lineTo(x + side * (4 + 7 * rnd()), by + hang); g.stroke();
+      }
+      if (rnd() < 0.8) {
+        const from = 0.1 + 0.3 * rnd(), to = 0.6 + 0.4 * rnd();
+        g.strokeStyle = `rgba(226,233,242,${0.75 + 0.25 * rnd()})`;
+        g.lineWidth = 3 + 5 * rnd();
+        g.beginPath();
+        for (let t = from; t <= to; t += 0.1) { const [x, by] = at(t); if (t === from) g.moveTo(x, by - 1); else g.lineTo(x, by - 1); }
+        g.stroke();
+      }
+    }
+  }
+  return cutout(g, w, h, [52, 66, 58]);
+}
+
+/** Canvas to a cut-out texture. Clear texels get `bleed`, so mipmaps do not darken. */
+function cutout(g: CanvasRenderingContext2D, w: number, h: number, bleed: [number, number, number]): THREE.Texture {
+  const px = g.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 8) px.set([...bleed, 0], i);
+  const t = new THREE.DataTexture(px, w, h);
   t.flipY = true;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -73,8 +112,8 @@ function bareTreeTexture(): THREE.Texture {
   return t;
 }
 
-function crossedCards(size: number, height: number): THREE.BufferGeometry {
-  const cards = [0, Math.PI / 2].map((r) => new THREE.PlaneGeometry(size, height).translate(0, height / 2 - 0.1, 0).rotateY(r));
+function crossedCards(size: number, height: number, count = 2): THREE.BufferGeometry {
+  const cards = Array.from({ length: count }, (_, i) => (i * Math.PI) / count).map((r) => new THREE.PlaneGeometry(size, height).translate(0, height / 2 - 0.1, 0).rotateY(r));
   const g = mergeGeometries(cards);
   // Light the cards like a soft volume, not like two boards.
   const n = g.attributes.normal;
@@ -169,11 +208,9 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
   bare.customProgramCacheKey = () => 'bare';
   const signals = signalMaterial(clock, rich, night);
 
-  const cone = (r: number, h: number, y: number, c: number) => paint(new THREE.ConeGeometry(r, h, 7, 1, true).translate(0, y, 0), c);
-  const conifer = mergeGeometries([
-    paint(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 5, 1, true).translate(0, 0.8, 0), 0x3d3029),
-    cone(2.1, 3.6, 2.8, 0x33483f), cone(1.75, 3.4, 4.6, 0x5a6f68), cone(1.3, 3.0, 6.5, 0x8297a0), cone(0.8, 2.6, 8.4, 0xb4c2cc),
-  ]);
+  const spruce = matt({ map: spruceTexture(), alphaTest: 0.35, side: THREE.DoubleSide }, rich);
+  spruce.onBeforeCompile = (s) => night.patch(s);
+  spruce.customProgramCacheKey = () => 'bare';
   // Lamps and stops look along +x, toward the road.
   const lamp = mergeGeometries([
     paint(new THREE.CylinderGeometry(0.06, 0.1, 8, 6, 1, true).translate(0, 4, 0), 0x565b60),
@@ -188,6 +225,21 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
     paint(new THREE.CylinderGeometry(0.04, 0.04, 2.8, 6, 1, true).translate(0, 1.4, 0), 0x70757a),
     box(0.05, 0.5, 0.5, 0, 2.6, 0, 0x2b62b8),
   ]);
+  // Tram mast; shelter and bench face +x, the road or path.
+  const mast = mergeGeometries([paint(new THREE.CylinderGeometry(0.085, 0.13, 6.6, 8, 1, true).translate(0, 3.3, 0), 0x5b6166), box(0.36, 0.3, 0.36, 0, 0.1, 0, 0x8b8a86), box(0.2, 0.05, 0.2, 0, 6.62, 0, 0xe6ecf4)]);
+  const frame = 0x2c3135, glassy = 0x8fa3ad;
+  const shelter = mergeGeometries([
+    ...[-1.6, 0, 1.6].map((z) => box(0.06, 2.3, 0.06, -0.55, 1.15, z, frame)), ...[-1.6, 1.6].map((z) => box(0.06, 2.3, 0.06, 0.5, 1.15, z, frame)),
+    box(1.5, 0.08, 3.6, 0, 2.34, 0, frame), box(1.44, 0.13, 3.54, 0, 2.44, 0, 0xe6ecf4),
+    ...[-0.8, 0.8].map((z) => box(0.015, 1.75, 1.46, -0.55, 1.2, z, glassy)), box(0.9, 1.75, 0.015, -0.03, 1.2, -1.6, glassy),
+    box(0.8, 1.7, 0.10, 0, 1.15, 1.6, 0x35516e), box(0.36, 0.05, 2.2, -0.32, 0.48, -0.2, 0x7a5a3c), ...[-1.1, 0.7].map((z) => box(0.3, 0.46, 0.05, -0.32, 0.23, z, frame)),
+  ]);
+  const bench = mergeGeometries([
+    ...[-0.13, 0, 0.13].map((x) => box(0.1, 0.04, 1.7, x, 0.45, 0, 0x6d4c33)), ...[0.62, 0.78].map((y) => box(0.03, 0.1, 1.7, -0.24, y, 0, 0x6d4c33)),
+    ...[-0.65, 0.65].flatMap((z) => [box(0.42, 0.06, 0.05, 0, 0.4, z, frame), box(0.05, 0.42, 0.05, 0.16, 0.2, z, frame), box(0.05, 0.86, 0.05, -0.2, 0.42, z, frame)]),
+    box(0.36, 0.09, 1.5, 0, 0.51, 0, 0xe6ecf4),
+  ]);
+  const bin = mergeGeometries([paint(new THREE.CylinderGeometry(0.2, 0.17, 0.75, 10).translate(0, 0.42, 0), 0x2f3a36), paint(new THREE.CylinderGeometry(0.17, 0.21, 0.09, 10).translate(0, 0.84, 0), 0xe6ecf4)]);
   const cars: (keyof typeof LAMP)[] = ['red', 'amber', 'green'];
   const signal = mergeGeometries([pole(0.06, 0.055, 3.4), ...head(0, 2.35, 0.17, cars)]);
   // Wide roads: a second head above the lanes, 5.3 m clear, like the real masts.
@@ -202,12 +254,16 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
   const sign = { material: signals, range: 300, phased: true };
   return {
     tree: { geometry: crossedCards(10.5, 10.5), material: bare, radius: 0.22, range: 900, castShadow: true, sized: true },
-    conifer: { geometry: conifer, material: painted, radius: 0.24, range: 1200, castShadow: true, sized: true },
+    conifer: { geometry: crossedCards(5, 10, 3), material: spruce, radius: 0.24, range: 1200, castShadow: true, sized: true },
     lamp: { geometry: lamp, material: lampMat, radius: 0.11, range: 420, castShadow: true },
     lamp_low: { geometry: low, material: lampMat, radius: 0.08, range: 300, castShadow: true },
     signal: { ...sign, geometry: signal, radius: 0.08, castShadow: false },
     signal_arm: { ...sign, geometry: arm, radius: 0.12, castShadow: false },
     signal_walk: { ...sign, geometry: walk, radius: 0.07, range: 180, castShadow: false },
+    mast: { geometry: mast, material: painted, radius: 0.13, range: 420, castShadow: true },
+    shelter: { geometry: shelter, material: painted, radius: 0.7, range: 260, castShadow: true },
+    bench: { geometry: bench, material: painted, radius: 0.3, range: 140, castShadow: true },
+    bin: { geometry: bin, material: painted, radius: 0.18, range: 120, castShadow: true },
     bus_stop: { geometry: stop, material: painted, radius: 0.06, range: 220, castShadow: false },
   };
 }
