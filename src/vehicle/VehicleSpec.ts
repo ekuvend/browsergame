@@ -64,4 +64,8 @@ export interface VehicleSpec {
   model: string;
   /** Model the player may put in public/cars/source. Drawn instead when it is there. */
   donor?: string;
+  /** The windscreen from inside: z = a + b y + c y^2 + d x^2 + e x^2 y in the model frame. */
+  screen: { fit: [number, number, number, number, number]; bottom: number; top: number; wide: [bottom: number, top: number] };
+  /** Mirror glass: centre and half size, model frame. Left, right, inside. */
+  mirrors: { at: [number, number, number]; half: [number, number] }[];
 }

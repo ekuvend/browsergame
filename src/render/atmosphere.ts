@@ -29,7 +29,7 @@ export const SKIES: Sky[] = [
     clouds: 0.42, night: 0, exposure: 1.45, haze: 0.62, snowfall: 0.35 },
   { name: 'Blue hour', sunHeight: 4, sunBearing: 236, sun: [1, 0.42, 0.2], sunPower: 0.12, horizon: [0.115, 0.125, 0.205], zenith: [0.022, 0.045, 0.125], town: [0.045, 0.026, 0.012],
     clouds: 0.55, night: 0.85, exposure: 2.3, haze: 0.62, snowfall: 0.5 },
-  { name: 'Night', sunHeight: 38, sunBearing: 150, sun: [0.55, 0.68, 1], sunPower: 0.05, horizon: [0.014, 0.017, 0.028], zenith: [0.003, 0.005, 0.012], town: [0.034, 0.020, 0.009],
+  { name: 'Night', sunHeight: 38, sunBearing: 150, sun: [0.55, 0.68, 1], sunPower: 0.05, horizon: [0.021, 0.025, 0.040], zenith: [0.005, 0.008, 0.018], town: [0.056, 0.035, 0.018],
     clouds: 0.5, night: 1, exposure: 3.0, haze: 0.7, snowfall: 0.8 },
   { name: 'Snowfall', sunHeight: 13, sunBearing: 190, sun: [1, 0.95, 0.9], sunPower: 0.35, horizon: [0.60, 0.63, 0.68], zenith: [0.46, 0.49, 0.55], town: [0, 0, 0],
     clouds: 1, night: 0.12, exposure: 1.25, haze: 0.9, snowfall: 1 },

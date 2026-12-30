@@ -4,6 +4,7 @@ import { ChaseCamera } from '../camera/ChaseCamera';
 import { SPAWNS, type Spawn } from '../config/game';
 import type { Quality } from '../config/quality';
 import { DebugPanel } from '../debug/DebugPanel';
+import { Clods } from '../fx/Clods';
 import { SnowSpray } from '../fx/SnowSpray';
 import { TyreTracks } from '../fx/TyreTracks';
 import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
@@ -11,12 +12,14 @@ import { World } from '../map/World';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Environment } from '../render/Environment';
 import { PostPipeline } from '../render/PostPipeline';
+import { RearView } from '../render/RearView';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Town } from '../traffic/Town';
 import { Hud } from '../ui/Hud';
 import { E36 } from '../vehicle/specs/e36';
 import { Vehicle } from '../vehicle/Vehicle';
 import { VehicleView } from '../vehicle/VehicleView';
+import { WIPE_MODES } from '../vehicle/Windscreen';
 import { EventBus } from './EventBus';
 import { Loop, type System } from './Loop';
 
@@ -44,6 +47,7 @@ export class Game {
   private post: PostPipeline | null = null;
   private sound!: CarSound;
   private town!: Town;
+  private rear!: RearView;
   private time = 0;
   private spawn = 0;
   private safe: SafeSpot[] = [];
@@ -70,11 +74,18 @@ export class Game {
     this.vehicle = new Vehicle(this.physics.world, E36, this.world.surfaceAt, this.world);
     const view = (this.view = new VehicleView(this.vehicle, this.world.night));
     await view.load(baseUrl);
-    this.tracks = new TyreTracks(this.vehicle);
-    const spray = new SnowSpray(this.vehicle);
-    this.scene.add(view.group, this.tracks.mesh, spray.points);
+    const clods = new Clods(this.vehicle, this.world.night, this.world.height);
+    clods.onScreen = (x, y, size) => {
+      view.screen.splat(x, y, size);
+      this.sound.tick(size);
+    };
+    this.rear = new RearView(E36, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
+    view.cockpit.add(this.rear.group);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
-    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer));
+    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night));
+    this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
+    const spray = new SnowSpray(this.vehicle, env.air, this.world.night);
+    this.scene.add(view.group, this.tracks.mesh, spray.points, clods.mesh);
     const { paint, chrome, rim, headlight, glass } = view.materials;
     env.polish([paint, chrome, rim, headlight, glass]);
     if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post);
@@ -94,11 +105,15 @@ export class Game {
         view.setInside(this.chase.inside);
         this.sound.inside = this.chase.inside;
         view.update(dt, alpha);
-        view.wear.update(this.loop.paused ? 0 : dt, env.now.snowfall, false);
+        view.weather(this.loop.paused ? 0 : dt, env.now.snowfall);
         this.tracks.update();
-        spray.update(dt);
+        const run = this.loop.paused ? 0 : dt;
+        spray.trail(run, this.town.traffic.drivers);
+        spray.update(run);
+        clods.update(run);
         env.setFocus(this.vehicle.position);
-        this.town.update(this.loop.paused ? 0 : dt, env.now.night);
+        this.town.update(run, env.now.night);
+        this.sound.near(this.town.traffic.drivers, this.camera);
         this.world.night.night = view.night = env.now.night;
         this.hud.update(this.vehicle);
       },
@@ -139,6 +154,10 @@ export class Game {
     if (!this.pendingSpawn) this.governor.frame(dt);
     this.renderer.info.reset();
     this.time += dt;
+    if (this.chase.inside) {
+      this.rear.haze = this.env.now.haze;
+      this.rear.render(this.renderer, this.scene, this.camera, this.view.group, Math.min(1, 0.35 + this.view.wear.body.value.y));
+    }
     if (this.post) {
       this.post.far = this.world.viewRadius;
       this.post.haze = this.env.now.haze;
@@ -166,6 +185,11 @@ export class Game {
       case 'horn':
         this.town.horn = 0.8;
         return this.sound.horn();
+      case 'wipers': {
+        const s = this.view.screen;
+        s.mode = (s.mode + 1) % WIPE_MODES.length;
+        return this.hud.say(WIPE_MODES[s.mode]);
+      }
       case 'mute': return this.hud.say(this.sound.toggle() ? 'Sound on' : 'Sound off');
       case 'lights':
         this.view.lights = !(this.view.lights ?? true);
@@ -208,7 +232,7 @@ export class Game {
       if (!this.world.isSolid(wait.x, wait.z)) return;
       v.place(wait.x, Number.isNaN(wait.y) ? this.world.height(wait.x, wait.z) : wait.y, wait.z, wait.heading);
       this.chase.snap();
-      this.view.wear.clear();
+      this.view.clean();
       this.town.reset();
       this.pendingSpawn = null;
       this.loop.paused = false;

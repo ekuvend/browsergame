@@ -172,7 +172,7 @@ def build(step=.012):
             parts.append(s.tag(put(m3.Manifold.cylinder(.006, r + .012, r + .012, 40).translate([0, 0, .001]) - m3.Manifold.cylinder(.03, r + .004, r + .004, 40).translate([0, 0, -.01])), "chrome2"))
     parts.append(s.tag(union([m3.Manifold.cylinder(.03, .036, .036, 24).translate([sx * .615, .31, -2.045]) for sx in (-1, 1)]), "lens"))
 
-    # Mirrors, handles, wipers, aerial, exhaust, plates
+    # Mirrors, handles, aerial, exhaust, plates
     def mirror(x, y, z):
         u, v, w = (x - .865) / .095, (y - .985) / .062, (z + .455) / .055
         shell_ = (np.power(np.abs(u) ** 3 + np.abs(v) ** 3 + np.abs(w) ** 2.6 + 1e-9, 1 / 3) - 1) * .06
@@ -183,9 +183,7 @@ def build(step=.012):
     parts += [p for a in (mir, face, foot) for p in (a, _mirrored(s, a))]
     grip = both(lambda: side(outline([(.215, .800, .01), (.215, .828, .01), (.395, .832, .01), (.395, .804, .01)]), .5, 1) + side(outline([(.905, .812, .01), (.905, .840, .01), (1.085, .844, .01), (1.085, .816, .01)]), .5, 1))
     parts.append((skin(.012, "trim") ^ grip) - skin(-.01, "gap", step * 1.4))
-    blade = lambda x0, y0, x1, y1, w: front(shapely.LineString([(x0, y0), (x1, y1)]).buffer(w), -.95, -.3)
-    wipers = blade(-.60, .975, -.06, .957, .006) + blade(-.02, .972, .52, .957, .006) + blade(-.30, .962, .02, .940, .008) + blade(.24, .962, .56, .940, .008)
-    parts.append((skin(.016, "trim") ^ wipers) - skin(.002, "trim"))
+    # The wipers move, so the game draws them.
     # Bar of the fixed quarter light in the rear door
     bar = both(lambda: side(outline([(.985, .96), (.985, 1.30), (1.005, 1.30), (1.005, .96)]) , .4, 1) ^ side(GLASS_R, .4, 1))
     parts.append((skin(.001, "trim") ^ bar) - skin(-.02, "gap", step * 1.4))

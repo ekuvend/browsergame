@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Quality } from '../config/quality';
 import type { System } from '../engine/Loop';
+import { NIGHT_GLSL, type NightLights } from './NightLights';
 import { CLOUD_GLSL, SKIES, SKY_GLSL, skyUniforms, type Sky } from './atmosphere';
 
 const SHADOW_HALF = 120;
@@ -32,9 +33,10 @@ export class Environment implements System {
   private stale = 0;
   /** On low quality only these mirror the sky; the rest makes do with plain light. */
   private polished: THREE.MeshStandardMaterial[] = [];
-  private flakeLight = { value: new THREE.Color() };
+  /** Light that hangs in the air: what flakes and snow dust are lit by. */
+  readonly air = { value: new THREE.Color() };
 
-  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer) {
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer, private night: NightLights) {
     if (!quality.post) {
       scene.fog = this.fog = new THREE.Fog(0xffffff, 60, quality.viewRadius);
       scene.add((this.hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1)));
@@ -129,7 +131,7 @@ export class Environment implements System {
     u.uNight.value = n.night;
     this.sun.color.setRGB(...n.sun);
     this.sun.intensity = n.sunPower;
-    this.flakeLight.value.setRGB(...n.horizon).multiplyScalar(1.35).addScalar(0.05 * n.night);
+    this.air.value.setRGB(...n.horizon).multiplyScalar(1.35).addScalar(0.05 * n.night);
     const m = this.flakes.geometry;
     m.setDrawRange(0, Math.round(this.quality.snowflakes * n.snowfall));
     const mean = n.horizon.map((h, i) => h * 0.6 + n.zenith[i] * 0.4 + n.town[i] * 0.5);
@@ -159,8 +161,8 @@ export class Environment implements System {
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uSkyTime: skyUniforms.uSkyTime, h: { value: 1 }, light: this.flakeLight },
-      vertexShader: `uniform float uSkyTime; uniform float h; varying float fade;
+      uniforms: { uSkyTime: skyUniforms.uSkyTime, h: { value: 1 }, light: this.air, ...this.night.uniforms },
+      vertexShader: `uniform float uSkyTime; uniform float h; uniform vec3 light; varying float fade; varying vec3 lit; ${NIGHT_GLSL}
         void main() {
           float t = uSkyTime;
           vec3 box = vec3(44.0, 22.0, 44.0);
@@ -170,12 +172,13 @@ export class Environment implements System {
           gl_Position = projectionMatrix * v;
           float size = (0.012 + 0.016 * fract(position.x * 91.0)) * h * projectionMatrix[1][1] / max(-v.z, 0.3);
           gl_PointSize = clamp(size, 1.0, 9.0);
+          lit = light + nightLight(p + cameraPosition, vec3(0.0, 1.0, 0.0)) * 0.9;
           fade = min(size, 1.0) * smoothstep(22.0, 12.0, -v.z) * smoothstep(0.6, 2.0, -v.z);
         }`,
-      fragmentShader: `varying float fade; uniform vec3 light;
+      fragmentShader: `varying float fade; varying vec3 lit;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          gl_FragColor = vec4(light, fade * 0.7 * smoothstep(0.5, 0.2, d));
+          gl_FragColor = vec4(lit, fade * 0.7 * smoothstep(0.5, 0.2, d));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

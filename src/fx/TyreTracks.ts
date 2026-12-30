@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NIGHT_GLSL, type NightLights } from '../render/NightLights';
 import type { Vehicle } from '../vehicle/Vehicle';
 
 const SEGMENTS = 700; // per wheel, ring buffer
@@ -14,7 +15,7 @@ export class TyreTracks {
   private dir = new THREE.Vector3();
   private side = new THREE.Vector3();
 
-  constructor(private vehicle: Vehicle) {
+  constructor(private vehicle: Vehicle, air: THREE.IUniform, night: NightLights) {
     const quads = SEGMENTS * 4;
     this.pos = new THREE.BufferAttribute(new Float32Array(quads * 12), 3).setUsage(THREE.DynamicDrawUsage);
     this.alpha = new THREE.BufferAttribute(new Float32Array(quads * 4), 1).setUsage(THREE.DynamicDrawUsage);
@@ -25,9 +26,15 @@ export class TyreTracks {
     g.setAttribute('strength', this.alpha);
     g.setIndex(new THREE.BufferAttribute(index, 1));
     const m = new THREE.ShaderMaterial({
+      uniforms: { light: air, ...night.uniforms },
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide,
-      vertexShader: 'attribute float strength; varying float s; void main() { s = strength; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying float s; void main() { gl_FragColor = vec4(0.16, 0.18, 0.22, s); }',
+      vertexShader: 'attribute float strength; varying float s; varying vec3 at; void main() { s = strength; at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying float s; varying vec3 at; uniform vec3 light; ${NIGHT_GLSL}
+        void main() {
+          gl_FragColor = vec4(vec3(0.20, 0.22, 0.26) * (light + nightLight(at, vec3(0.0, 1.0, 0.0))), s);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     });
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false;

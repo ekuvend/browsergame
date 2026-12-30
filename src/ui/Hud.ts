@@ -3,7 +3,7 @@ import type { Vehicle } from '../vehicle/Vehicle';
 
 const KEYS: [string, string][] = [
   ['W A S D / arrows', 'drive'], ['Space', 'handbrake'], ['R', 'back on road'], ['T', 'next place'],
-  ['C', 'camera, also from inside'], ['Q E', 'gears by hand'], ['G', 'automatic gears'], ['Shift', 'clutch'], ['L', 'lights'], ['N', 'time of day'], ['B', 'horn'], ['M', 'sound'], ['P', 'pause'], ['F3', 'numbers'], ['H', 'hide this'],
+  ['C', 'camera, also from inside'], ['Q E', 'gears by hand'], ['G', 'automatic gears'], ['Shift', 'clutch'], ['L', 'lights'], ['N', 'time of day'], ['B', 'horn'], ['V', 'wipers'], ['M', 'sound'], ['P', 'pause'], ['F3', 'numbers'], ['H', 'hide this'],
 ];
 
 function el(cls: string, parent: HTMLElement, tag = 'div'): HTMLElement {

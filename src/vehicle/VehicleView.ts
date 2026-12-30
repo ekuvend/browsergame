@@ -5,6 +5,7 @@ import type { NightLights } from '../render/NightLights';
 import { Gauges } from './Gauges';
 import type { Vehicle } from './Vehicle';
 import { Wear } from './Wear';
+import { Windscreen } from './Windscreen';
 
 const SOFT = /* glsl */ `varying vec2 u; uniform float strength;
   void main() { vec2 a = smoothstep(1.0, 0.45, abs(u)); gl_FragColor = vec4(0.03, 0.04, 0.06, strength * a.x * a.y); }`;
@@ -30,6 +31,12 @@ export class VehicleView {
   private donorShell = new THREE.Group();
   private spinning: { own: THREE.Object3D; donor: THREE.Object3D | null }[] = [];
   readonly wear: Wear;
+  readonly screen: Windscreen;
+  /** The driver's eye in the model frame. */
+  readonly seat = new THREE.Vector3(-0.36, 1.155, 0.33);
+  /** Only for the driver: snow on the glass, mirrors. */
+  readonly cockpit = new THREE.Group();
+  private inside = false;
   private turn = 0;
 
   /** Soft contact shadow. The sun shadow is missing in shade; this is not. */
@@ -45,7 +52,10 @@ export class VehicleView {
     this.materials = carMaterials({ paint: s.paint, dirt: 0.45, snow: true, track: s.track / 2, base: 0, hub: s.wheel.radius }, world, (this.wear = new Wear(vehicle)));
     // The model stands on the road, centred between the axles.
     this.shell.position.set(0, -s.comHeight, mid);
-    this.shell.add(this.inner, this.donorShell);
+    this.screen = new Windscreen(s, world, this.materials.trim);
+    this.inner.add(this.screen.blades);
+    this.cockpit.add(this.screen.glass);
+    this.shell.add(this.inner, this.donorShell, this.cockpit);
     this.group.add(this.shell, this.contact);
     this.contact.scale.set(s.body.width * 1.25, 1, s.body.length * 1.12);
     this.contact.position.z = mid;
@@ -53,7 +63,7 @@ export class VehicleView {
     this.gauges.mesh.position.set(-0.36, 0.928, -0.262);
     this.gauges.mesh.rotation.x = -0.18;
     this.shell.add(this.gauges.mesh);
-    this.eye.set(-0.36, 1.155 - s.comHeight, 0.33 + mid);
+    this.eye.copy(this.seat).add(this.shell.position);
 
     for (let i = 0; i < 4; i++) {
       const g = new THREE.Group();
@@ -95,6 +105,7 @@ export class VehicleView {
    *  The own cabin has the finished dials and trim, so the seat view always uses it. */
   setInside(inside: boolean): void {
     const own = inside || !this.donor;
+    this.inside = this.cockpit.visible = inside;
     this.outside.forEach((o) => (o.visible = !inside));
     this.inner.visible = own;
     this.donorShell.visible = !own;
@@ -141,9 +152,23 @@ export class VehicleView {
     }
     const beam = this.world.uniforms;
     beam.uBeamOn.value = on ? this.night * this.night * 2.4 : 0;
+    // Tail lamps on the snow behind: faint, strong when braking.
+    const red = this.night * (braking ? 0.85 : on ? 0.13 : 0);
+    beam.uTail.value.set(red, red * 0.035, red * 0.02);
     beam.uBeamPos.value.set(0, 0.62 - v.spec.comHeight, -v.spec.body.length / 2).applyQuaternion(this.group.quaternion).add(this.group.position);
     beam.uBeamDir.value.set(0, 0, -1).applyQuaternion(this.group.quaternion);
     beam.uBeamUp.value.set(0, 1, 0).applyQuaternion(this.group.quaternion);
     this.gauges.update(on ? this.night : 0);
+  }
+
+  /** Snow the car collects. dt = 0 while the game is paused. */
+  weather(dt: number, snowfall: number): void {
+    this.wear.update(dt, snowfall);
+    this.screen.update(dt, this.wear.landing.x, this.wear.landing.y, this.inside);
+  }
+
+  clean(): void {
+    this.wear.clear();
+    this.screen.clear();
   }
 }

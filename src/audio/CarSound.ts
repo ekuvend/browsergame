@@ -3,6 +3,9 @@ import type { Vehicle } from '../vehicle/Vehicle';
 import workletUrl from './engine.worklet.ts?worker&url';
 import { brown, crunch, streetEcho, white } from './noises';
 
+/** Another car, as the ear needs it. */
+export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean }
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** A noise loop with a filter and a volume. */
@@ -23,6 +26,8 @@ export class CarSound implements System {
   private engine: AudioWorkletNode | null = null;
   private engineGain!: GainNode;
   private beds!: Record<'roll' | 'snow' | 'skid' | 'squeal' | 'wind' | 'plough' | 'town', Bed>;
+  private passing: { bed: Bed; hum: OscillatorNode; humGain: GainNode; pan: StereoPannerNode; id: number }[] = [];
+  private honked = new Map<number, number>();
   private hit!: AudioBuffer;
   private muted = false;
   private shifts = 0;
@@ -92,6 +97,15 @@ export class CarSound implements System {
       squeal: bed(noise.white, 'bandpass', 780, 14), wind: bed(noise.brown, 'bandpass', 500, 0.6, this.master), plough: bed(noise.crunch, 'lowpass', 1300, 0.5),
       town: bed(noise.brown, 'lowpass', 260, 0.4),
     };
+    for (let i = 0; i < 4; i++) {
+      const pan = ctx.createStereoPanner();
+      pan.connect(this.shell);
+      const hum = ctx.createOscillator(), humGain = gain(0, pan);
+      hum.type = 'triangle';
+      hum.connect(humGain);
+      hum.start();
+      this.passing.push({ bed: bed(noise.white, 'bandpass', 700, 0.5, pan), hum, humGain, pan, id: -1 });
+    }
     this.hit = noise.white;
     this.shifts = this.vehicle.drivetrain.shifts;
     this.ctx = ctx;
@@ -140,7 +154,43 @@ export class CarSound implements System {
     if (k > 0.2) for (const hz of [310, 487, 742]) this.thump(0.10 * k, hz * (0.95 + Math.random() * 0.1), 400, 0.3 + Math.random() * 0.4);
   }
 
-  horn(): void {
+  /** A lump of snow against the glass. */
+  tick(size: number): void {
+    this.thump(Math.min(0.35, size * 4), 190, 2600, 0.06);
+  }
+
+  /** The nearest other cars: tyres and engine go by, with the pitch falling as they pass. */
+  near(cars: Iterable<Passer>, ear: { matrixWorld: { elements: ArrayLike<number> } }): void {
+    const c = this.ctx;
+    if (!c) return;
+    const e = ear.matrixWorld.elements, own = this.vehicle.body.linvel(), found: { c: Passer; d: number; pan: number; tone: number }[] = [];
+    for (const car of cars) {
+      const dx = car.x - e[12], dy = car.y - e[13], dz = car.z - e[14], d = Math.hypot(dx, dy, dz) || 1;
+      if (d > 75) continue;
+      const pan = ((dx * e[0] + dy * e[1] + dz * e[2]) / d) * 0.8;
+      const closing = ((Math.sin(car.yaw) * car.speed - own.x) * dx + (-Math.cos(car.yaw) * car.speed - own.z) * dz) / d;
+      found.push({ c: car, d, pan, tone: 343 / (343 + Math.max(-60, Math.min(60, closing))) });
+      if (car.honk && c.currentTime - (this.honked.get(car.id) ?? -9) > 2.5) {
+        this.honked.set(car.id, c.currentTime);
+        this.horn(0.5 * Math.min(1, 9 / d), pan, 0.86 + ((car.id * 37) % 10) * 0.035);
+      }
+    }
+    found.sort((a, b) => a.d - b.d);
+    const heard = found.slice(0, this.passing.length), free = this.passing.filter((p) => !heard.some((h) => h.c.id === p.id));
+    for (const h of heard) {
+      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), loud = Math.min(1, (5 / h.d) ** 1.3);
+      const to = (p: AudioParam, value: number) => p.setTargetAtTime(value, now, 0.05);
+      s.id = h.c.id;
+      to(s.pan.pan, h.pan);
+      to(s.bed.gain.gain, 0.30 * loud * v ** 1.2);
+      to(s.bed.filter.frequency, (420 + 700 * v) * h.tone);
+      to(s.humGain.gain, 0.10 * loud * (0.4 + 0.6 * v));
+      to(s.hum.frequency, (34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
+    }
+    for (const s of this.passing) if (!heard.some((h) => h.c.id === s.id)) for (const g of [s.bed.gain, s.humGain]) g.gain.setTargetAtTime(0, c.currentTime, 0.1);
+  }
+
+  horn(volume = 0.5, side = 0, pitch = 1): void {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter();
@@ -148,11 +198,13 @@ export class CarSound implements System {
     f.frequency.value = 1300;
     f.Q.value = 0.5;
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.5, t + 0.02);
-    g.gain.setValueAtTime(0.5, t + 0.5);
+    g.gain.linearRampToValueAtTime(volume, t + 0.02);
+    g.gain.setValueAtTime(volume, t + 0.5);
     g.gain.linearRampToValueAtTime(0, t + 0.56);
-    f.connect(g).connect(this.shell);
-    for (const hz of [415, 503]) {
+    const pan = c.createStereoPanner();
+    pan.pan.value = side;
+    f.connect(g).connect(pan).connect(this.shell);
+    for (const hz of [415 * pitch, 503 * pitch]) {
       const o = c.createOscillator();
       o.type = 'sawtooth';
       o.frequency.value = hz;

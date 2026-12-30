@@ -33,6 +33,10 @@ export const E36: VehicleSpec = {
   tyres: { grip: 1.05, frontGrip: 1.05 },
   drag: 0.66,
   paint: 0x123a86,
+  screen: { fit: [-2.0326, 1.227, 0.2045, 0.1958, 0.1021], bottom: 0.945, top: 1.29, wide: [0.66, 0.545] },
+  mirrors: [
+    { at: [-0.865, 0.985, -0.419], half: [0.079, 0.048] }, { at: [0.865, 0.985, -0.419], half: [0.079, 0.048] }, { at: [0, 1.222, -0.10], half: [0.118, 0.029] },
+  ],
   model: 'e36',
   donor: '1999_bmw_m3_e36_coupe.glb',
 };

@@ -13,21 +13,18 @@ export class Wear {
   readonly tyres = [0, 1, 2, 3].map(() => ({ value: 0 }));
   /** Powder on the tail, powder on the flanks, slush on the nose, shine of wet rubber. */
   readonly body = { value: new THREE.Vector4() };
-  /** Snow stuck to the windscreen: dry flakes and slush, 0..1. */
-  readonly screen = { value: new THREE.Vector2() };
-  /** Bumped by the camera view: something just hit the glass, 0..1. */
-  splash = 0;
+  /** What lands on the windscreen: dry flakes and slush, share of the glass per second. */
+  readonly landing = new THREE.Vector2();
 
   constructor(private vehicle: Vehicle) {}
 
   clear(): void {
     this.tyres.forEach((t) => (t.value = 0));
     this.body.value.set(0, 0, 0, 0);
-    this.screen.value.set(0, 0);
   }
 
-  update(dt: number, snowfall: number, wiping: boolean): void {
-    const v = this.vehicle, speed = Math.abs(v.speed), b = this.body.value, s = this.screen.value;
+  update(dt: number, snowfall: number): void {
+    const v = this.vehicle, speed = Math.abs(v.speed), b = this.body.value;
     let thrown = 0, wet = 0;
     v.wheels.forEach((w, i) => {
       const t = this.tyres[i], roll = Math.abs(w.spin) * v.spec.wheel.radius, name = w.surface.name;
@@ -48,12 +45,9 @@ export class Wear {
     b.z = clamp01(b.z + dt * (0.35 * clamp01(v.snow?.shoved ?? 0) + 0.02 * wet * run - 0.006 - 0.03 * run * b.z));
     b.w += (wet - b.w) * Math.min(1, dt * 0.8);
 
-    // Warm glass melts what lands on it, so it never closes by itself.
+    // Powder from the slide and slush from the nose reach the glass.
     const drift = side * clamp01(speed / 6), plough = clamp01(v.snow?.shoved ?? 0);
-    this.splash = clamp01(drift * 0.9 + plough * 1.4);
-    s.x = clamp01(s.x + dt * (snowfall * (0.012 + 0.05 * run) + drift * 0.55 + plough * 0.9 - 0.03));
-    s.y = clamp01(s.y + dt * (wet * run * 0.05 + plough * 0.5 + drift * 0.12 - 0.012));
-    if (wiping) s.multiplyScalar(Math.exp(-dt * 2.2));
+    this.landing.set(snowfall * (0.014 + 0.05 * run) + drift * 0.6 + plough * 0.8, wet * run * 0.05 + plough * 0.45 + drift * 0.1);
   }
 }
 

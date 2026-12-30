@@ -1,5 +1,37 @@
 import * as THREE from 'three';
 
+/** What street lamps and the player's own lamps add at a point. */
+export const NIGHT_GLSL = /* glsl */ `
+        uniform sampler2D uLamps; uniform vec4 uLampAt;
+        uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform vec3 uBeamUp; uniform float uBeamOn; uniform vec3 uTail;
+        vec3 nightLight(vec3 at, vec3 n) {
+          vec3 sum = vec3(0.0);
+          if (uLampAt.w > 0.0) {
+            vec2 l = texture2D(uLamps, (at.xz - uLampAt.xy) * uLampAt.z + 0.5).xy;
+            float up = at.y - l.y;
+            sum += vec3(1.0, 0.74, 0.46) * l.x * uLampAt.w * 0.85 * (0.35 + 0.65 * max(n.y, 0.35)) * smoothstep(10.5, 5.0, up);
+          }
+          if (uBeamOn > 0.0) {
+            vec3 to = at - uBeamPos; float d = length(to); vec3 r = to / d;
+            float ahead = dot(r, uBeamDir);
+            // Tail and brake lamps paint the snow behind.
+            vec3 past = at - uBeamPos + uBeamDir * 4.6; float b = max(-dot(past, uBeamDir), 0.0);
+            sum += uTail * smoothstep(0.0, 0.7, b) / (0.5 + dot(past, past) * 0.55);
+            if (ahead > 0.3) {
+              vec3 rightward = cross(uBeamDir, uBeamUp);
+              float x = dot(r, rightward) / ahead, y = dot(r, uBeamUp) / ahead;
+              // Flat cut-off, lifted to the right where the kerb is.
+              float cut = 1.0 - smoothstep(-0.018, 0.012, y - max(x, 0.0) * 0.13 + 0.008);
+              float wide = exp(-x * x * 2.6) * 0.55 + exp(-pow(x - 0.05, 2.0) * 22.0);
+              float tall = smoothstep(-0.62, -0.05, y);
+              float e = uBeamOn * wide * tall * (cut + 0.035) / (0.06 + d * d * 0.0042);
+              e = e / (1.0 + e * 0.30); // the eye closes a little
+              sum += vec3(1.0, 0.86, 0.66) * e * (0.25 + 0.75 * max(dot(n, -r), 0.0));
+            }
+          }
+          return sum;
+        }`;
+
 const SIZE = 512, CELL = 2, SPAN = SIZE * CELL;
 
 export interface LampSpot { x: number; y: number; z: number; /** mast height, m */ high: number }
@@ -21,6 +53,8 @@ export class NightLights {
     uBeamDir: { value: new THREE.Vector3(0, 0, -1) },
     uBeamUp: { value: new THREE.Vector3(0, 1, 0) },
     uBeamOn: { value: 0 },
+    /** Red light behind the car. */
+    uTail: { value: new THREE.Vector3() },
   };
   private data = new Uint16Array(SIZE * SIZE * 2);
   private light = new Float32Array(SIZE * SIZE);
@@ -89,31 +123,7 @@ export class NightLights {
         vNightAt = (modelMatrix * nightAt).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vNightAt; uniform sampler2D uLamps; uniform vec4 uLampAt;
-        uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform vec3 uBeamUp; uniform float uBeamOn;
-        vec3 nightLight(vec3 at, vec3 n) {
-          vec3 sum = vec3(0.0);
-          if (uLampAt.w > 0.0) {
-            vec2 l = texture2D(uLamps, (at.xz - uLampAt.xy) * uLampAt.z + 0.5).xy;
-            float up = at.y - l.y;
-            sum += vec3(1.0, 0.74, 0.46) * l.x * uLampAt.w * 0.62 * (0.35 + 0.65 * max(n.y, 0.35)) * smoothstep(10.5, 5.0, up);
-          }
-          if (uBeamOn > 0.0) {
-            vec3 to = at - uBeamPos; float d = length(to); vec3 r = to / d;
-            float ahead = dot(r, uBeamDir);
-            if (ahead > 0.3) {
-              vec3 rightward = cross(uBeamDir, uBeamUp);
-              float x = dot(r, rightward) / ahead, y = dot(r, uBeamUp) / ahead;
-              // Flat cut-off, lifted to the right where the kerb is.
-              float cut = 1.0 - smoothstep(-0.018, 0.012, y - max(x, 0.0) * 0.13 + 0.008);
-              float wide = exp(-x * x * 2.6) * 0.55 + exp(-pow(x - 0.05, 2.0) * 22.0);
-              float tall = smoothstep(-0.62, -0.05, y);
-              float e = uBeamOn * wide * tall * (cut + 0.035) / (0.06 + d * d * 0.0042);
-              sum += vec3(1.0, 0.86, 0.66) * e * (0.25 + 0.75 * max(dot(n, -r), 0.0));
-            }
-          }
-          return sum;
-        }`)
+        varying vec3 vNightAt; ${NIGHT_GLSL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if (uLampAt.w + uBeamOn > 0.0) reflectedLight.indirectDiffuse += nightLight(vNightAt, transformDirectionByInverseViewMatrix(normal, viewMatrix)) * diffuseColor.rgb;`);
   }
