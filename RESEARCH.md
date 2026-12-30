@@ -19,9 +19,9 @@ No drivable, open map of Tallinn was found. So we generate it.
 | Source | Content | Licence | Status |
 |---|---|---|---|
 | [Overture Maps](https://docs.overturemaps.org/attribution) 2026-12-16 | OSM streets, buildings, trees, lamps, barriers | ODbL | **Used.** Seen |
-| [Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) | 30 m surface heights | Free with notice | **Used** for now. Seen |
+| [Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) | 30 m surface heights | Free with notice | Fallback for places outside Estonia (`"elevation": "copernicus"` in the region file) |
 | Mapzen terrain tiles (AWS) | Heights | Mixed | Rejected: 57 m at Toompea, real is about 48 |
-| [Land Board (Maa- ja Ruumiamet) heights](https://geoportaal.maaamet.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | 1 m bare-ground lidar model, EPSG:3301 | Free with credit (reported) | **Wanted.** Host blocked in the build environment |
+| [Land and Spatial Development Board heights](https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | 1 m bare-ground lidar model, EPSG:3301, 5 km sheets | [Open data licence](https://geoportaal.maaruum.ee/opendata-licence): commercial use allowed, name source and date | **Used.** Licence read |
 | [Land Board 3D buildings](https://geoportaal.maaamet.ee/eng/Download-3D-data-p837.html) | LOD1/LOD2, CityGML and OBJ | Free with credit (reported) | **Wanted**, same block |
 | OSM direct (Overpass) | `lanes`, `width`, roof tags | ODbL | Wanted: Overture drops lane counts |
 
@@ -30,8 +30,9 @@ In the whole city box Overture holds 89 290 buildings (66 415 with height),
 
 ### Known accuracy limits
 
-- **Heights:** GLO-30 is a surface model. We subtract an estimate of roofs and
-  trees. Cliffs (Toompea, the klint) become slopes. The 1 m model would fix this.
+- **Heights:** 1 m lidar, averaged to 2 m, drawn on a 4 m grid. Retaining walls and
+  kerbs are softer than in reality. Roads sit 0.01 m (median) and 0.32 m (99th percentile)
+  from the measured ground.
 - **Road width:** only about 1 % of segments have one. The rest is a default per class,
   shrunk to fit mapped sidewalks and houses.
 - **Buildings:** 23 % in this region lack a height; floors or type fill in.

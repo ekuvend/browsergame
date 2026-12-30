@@ -15,7 +15,7 @@ from twb import roads as rd
 from twb import surfaces as sf
 from twb.chunkio import pack_rings, pack_xy, write_chunk
 from twb.config import CHUNK, CRS, E0, N0, OUT, OVERTURE_RELEASE, TERRAIN_CELL, Region, chunk_box
-from twb.dem import copernicus_ground
+from twb.dem import copernicus_ground, landboard_ground
 from twb.sources import THEMES, fetch_overture, load_overture
 from twb.terrain import Terrain
 
@@ -23,6 +23,12 @@ T0 = time.time()
 SDF_PAD = 8.0  # polygons reach this far past the chunk so edges stay exact
 Z_SCALE = 50   # height unit 2 cm
 Z_BASE = -20.0
+
+CREDIT = {
+    "landboard": "Elevation data 2026: Republic of Estonia Land and Spatial Development Board",
+    "copernicus": "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and "
+                  "Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved",
+}
 
 
 def log(msg):
@@ -48,7 +54,10 @@ def main(name):
     water = sf.water_bodies(data["water"])
     woods = [r.geom for r in data["land"].itertuples()
              if r.class_ in ("wood", "forest") and r.geom.geom_type.endswith("Polygon")]
-    dem = copernicus_ground(wide, [(b["geom"], b["h"] - b["base"]) for b in blds], woods, water, log)
+    if region.elevation == "landboard":
+        dem = landboard_ground(wide, log)
+    else:
+        dem = copernicus_ground(wide, [(b["geom"], b["h"] - b["base"]) for b in blds], woods, water, log)
 
     ways, paths = rd.load_ways(data["segment"])
     rd.fit_widths(ways, paths, [b["geom"] for b in blds if b["base"] < 3])
@@ -190,11 +199,8 @@ def main(name):
         "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS,
         "propKinds": pr.PROPS,
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],
-        "sources": {"overture": OVERTURE_RELEASE, "elevation": "Copernicus GLO-30, ground estimate"},
-        "attribution": [
-            "© OpenStreetMap contributors, Overture Maps Foundation (ODbL)",
-            "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved",
-        ],
+        "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation},
+        "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation]],
         "names": [""] + list(names),
         "chunks": chunks,
     }

@@ -48,5 +48,5 @@ python tools/map/build.py kesklinn
 ## Data credit
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation (ODbL).
-Heights from Copernicus WorldDEM-30. Details: [public/world/LICENSE.md](public/world/LICENSE.md).
+Elevation data 2026: Republic of Estonia Land and Spatial Development Board. Details: [public/world/LICENSE.md](public/world/LICENSE.md).
 The credit line on screen is a licence duty. Keep it.

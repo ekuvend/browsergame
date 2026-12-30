@@ -1,8 +1,10 @@
-"""Bare-ground height grid.
+"""Bare-ground height grid. A provider returns heights for a regular grid.
 
-A provider returns heights for a regular grid. Copernicus GLO-30 is a *surface*
-model: roofs and tree tops are in it. We estimate how much buildings and woods
-lift it (regression on the region itself) and take that away.
+`landboard_ground` reads the national 1 m lidar terrain model (Estonia only).
+
+`copernicus_ground` works anywhere, but GLO-30 is a 30 m *surface* model: roofs
+and tree tops are in it. We estimate how much buildings and woods lift it
+(regression on the region itself) and take that away.
 """
 import numpy as np
 import rasterio
@@ -11,7 +13,8 @@ from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from scipy.ndimage import gaussian_filter, map_coordinates
 
-from .sources import fetch_copernicus, to_lonlat
+from .config import E0, N0
+from .sources import dtm_sheets, fetch_copernicus, fetch_dtm, to_lonlat
 
 STEP = 8.0
 
@@ -19,13 +22,36 @@ STEP = 8.0
 class HeightGrid:
     """Heights at (x0 + i*step, y1 - j*step), bilinear sampling."""
 
-    def __init__(self, x0, y1, step, data):
+    def __init__(self, x0, y1, step, data, exact=False):
+        self.exact = exact  # real ground: ramps and banks are in it
         self.x0, self.y1, self.step, self.data = x0, y1, step, data
 
     def sample(self, x, y):
         cols = (np.asarray(x, float) - self.x0) / self.step
         rows = (self.y1 - np.asarray(y, float)) / self.step
         return map_coordinates(self.data, [rows, cols], order=1, mode="nearest")
+
+
+def landboard_ground(bounds, log=print):
+    """1 m model averaged to 2 m. No data (open sea) becomes 0."""
+    step = 2
+    x0, y0, x1, y1 = (int(np.floor(bounds[0] / step) * step), int(np.floor(bounds[1] / step) * step),
+                      int(np.ceil(bounds[2] / step) * step), int(np.ceil(bounds[3] / step) * step))
+    out = np.zeros(((y1 - y0) // step, (x1 - x0) // step), "f4")
+    sheets = list(dtm_sheets(bounds))
+    for sheet in sheets:
+        with rasterio.open(fetch_dtm(sheet)) as r:
+            left, top = round(r.bounds.left - E0), round(r.bounds.top - N0)
+            assert r.res == (1.0, 1.0) and left % step == x0 % step and top % step == y1 % step
+            a = r.read(1)
+        a = np.where(a < -100, 0, a)
+        a = a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2).mean((1, 3))
+        j, i = (y1 - top) // step, (left - x0) // step
+        j0, j1 = max(j, 0), min(j + a.shape[0], out.shape[0])
+        i0, i1 = max(i, 0), min(i + a.shape[1], out.shape[1])
+        out[j0:j1, i0:i1] = a[j0 - j:j1 - j, i0 - i:i1 - i]
+    log(f"  dem: Land Board 1 m model, sheets {', '.join(sheets)}")
+    return HeightGrid(x0 + step / 2, y1 - step / 2, step, out, exact=True)
 
 
 def _grid(bounds):

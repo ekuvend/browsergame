@@ -39,6 +39,8 @@ PATH_WIDTH = {"footway": 2.2, "cycleway": 2.5, "path": 1.8, "steps": 2.0}
 
 # Vertical clearance between a road and the deck surface above it.
 CLEARANCE = 5.6
+# A gap this large in measured ground is believed as it is.
+TRUE_GAP = 4.0
 
 
 @dataclass
@@ -47,11 +49,12 @@ class Region:
     title: str
     cx: tuple
     cz: tuple
+    elevation: str = "landboard"  # or "copernicus", for places outside Estonia
 
     @staticmethod
     def load(name):
         d = json.loads((ROOT / f"tools/map/regions/{name}.json").read_text())
-        return Region(d["id"], d["title"], tuple(d["cx"]), tuple(d["cz"]))
+        return Region(d["id"], d["title"], tuple(d["cx"]), tuple(d["cz"]), d.get("elevation", "landboard"))
 
     def bounds(self, margin=0.0):
         """(minx, miny, maxx, maxy) in the pipeline frame."""

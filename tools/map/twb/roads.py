@@ -7,7 +7,7 @@ import shapely
 from scipy.sparse.linalg import spsolve
 from shapely.ops import substring
 
-from .config import (CLEARANCE, LINK_WIDTH, PATH_WIDTH, ROAD_WIDTH, SERVICE_WIDTH)
+from .config import (CLEARANCE, TRUE_GAP, LINK_WIDTH, PATH_WIDTH, ROAD_WIDTH, SERVICE_WIDTH)
 from .sources import name_of
 
 CLASSES = list(ROAD_WIDTH) + ["rail"]
@@ -89,8 +89,12 @@ def load_ways(seg):
                 if _has(r.rail_flags, "is_tunnel", 0.5) or _has(r.rail_flags, "is_abandoned", 0.5) \
                         or _has(r.rail_flags, "is_disused", 0.5):
                     continue
-                ways.append(Way("rail", None, r.geom, 3.4, 0, False, False,
-                                _has(r.rail_flags, "is_bridge", 0.5)))
+                br = _breaks(r.rail_flags)
+                for a, b in zip(br, br[1:]):
+                    line = substring(r.geom, a, b, normalized=True)
+                    if line.geom_type == "LineString" and line.length > 0.05:
+                        ways.append(Way("rail", None, line, 3.4, 0, False, False,
+                                        _has(r.rail_flags, "is_bridge", (a + b) / 2)))
             continue
         if r.subtype != "road":
             continue
@@ -222,13 +226,25 @@ def solve_profiles(ways, dem, log=print):
             for p in shapely.get_parts(up.line.intersection(lo.line)):
                 if p.geom_type == "Point":
                     pairs.append((_interp(up, p), _interp(lo, p), p))
-    if pairs:
+    if dem.exact:
+        # Trust the lidar model: it has the ramps and banks. Smooth only the noise.
+        weight *= 30
+        # Near a bridge the points show the bank or a pier, not the road.
+        decks = [w for w in ways if w.deck]
+        doubt = [shapely.buffer(w.line, w.width / 2 + 5, cap_style="flat") for w in decks]
+        doubt += [shapely.buffer(shapely.points(w.xy[[0, -1]]), 13.0) for w in decks]
+        if doubt:
+            near = shapely.STRtree(shapely.points(xs, ys)).query(
+                np.concatenate([np.atleast_1d(g) for g in doubt]), predicate="intersects")[1]
+            weight[near] = 0.05
+    elif pairs:
         # Near a crossing the ground guess may give way to the ramp.
         d = shapely.distance(shapely.points(xs, ys), shapely.multipoints([p for *_, p in pairs]))
         weight *= np.clip((d - 60) / 140, 0.004, 1)
     for w in ways:
         if w.deck or w.cut:
             weight[w.nodes[1:-1]] = 1e-5
+    ground_nodes = weight >= 1
 
     rows, cols, vals, m = [], [], [], 0
     bend = 60.0
@@ -253,12 +269,14 @@ def solve_profiles(ways, dem, log=print):
     rhs = weight * ground
     z = spsolve(H.tocsc(), rhs)
 
+    # Measured ground shows the true gap; only a missing one needs a guess.
+    enough = TRUE_GAP if dem.exact else CLEARANCE - 0.05
     active = {}
     for _ in range(12):
         bad = 0
         for q, (up, lo, _p) in enumerate(pairs):
             gap = _at(z, up) - _at(z, lo)
-            if gap < CLEARANCE - 0.05 and q not in active:
+            if gap < enough and q not in active:
                 active[q] = True
                 bad += 1
         if not bad:
@@ -280,6 +298,9 @@ def solve_profiles(ways, dem, log=print):
         log(f"    steep {g:.0%} {w.cls} {w.name} at {w.xy.mean(0).round()} deck={w.deck} level={w.level}")
     gr = np.concatenate([np.abs(np.diff(w.z)) / np.maximum(np.hypot(*np.diff(w.xy, axis=0).T), 0.5)
                          for w in ways if len(w.z) > 1])
+    off = np.abs(z - ground)[ground_nodes]
+    if len(off):
+        log(f"  road height against ground: median {np.median(off):.2f} m, p99 {np.percentile(off, 99):.2f} m")
     log(f"  profiles: {n} nodes, {len(pairs)} crossings, {len(active)} lifted, "
         f"grade p99 {np.percentile(gr, 99):.1%} max {gr.max():.1%}")
     return pairs

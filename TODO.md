@@ -8,7 +8,6 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Planned (next)
 
-- [ ] Land Board 1 m terrain: real cliffs, Laagna tee channel, embankments. Needs host access for the build
 - [ ] Lane counts and widths straight from OSM
 - [ ] Land Board LOD2 roofs where OSM has no roof shape
 - [ ] Merge manifests, so several regions can be built side by side
@@ -25,6 +24,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] 1 m lidar ground from the Land and Spatial Development Board
 - [x] Visual inspection of about 100 spots in six city sectors, findings checked and fixed
 - [x] Research: maps, data, licences, engines, physics
 - [x] Map pipeline and first region (495 chunks, 5.3 MB)
@@ -38,9 +38,9 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Known Issues
 
-- Heights are a cleaned 30 m surface model: cliffs are slopes, small hills are soft
+- Ground is drawn on a 4 m grid: retaining walls and steep cuts are softer than real
 - Most road widths are class defaults
-- 9 rough steps, mostly at the Ülemiste and Tartu mnt ramps (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- 2 rough steps left on streets (Rohu; ramp by Peterburi tee) (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
 - Tunnels are open cuts
 - Footbridges are missing
 - Bridge decks look like bare asphalt between snowy roads

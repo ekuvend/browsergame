@@ -7,9 +7,8 @@ licence of the game code.
   contributors, Overture Maps Foundation. Some footprints: Microsoft ML
   Buildings, Esri Community Maps. This derived database is shared under the
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
-- Heights: estimated from Copernicus GLO-30. Produced using Copernicus
-  WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
-  2014-2018, provided under COPERNICUS by the European Union and ESA; all
-  rights reserved.
+- Heights: elevation data 2026, Republic of Estonia Land and Spatial Development
+  Board (1 m terrain model, downloaded 2026-12-30), under its
+  [open data licence](https://geoportaal.maaruum.ee/opendata-licence).
 
 Keep the credit line that the game shows on screen.

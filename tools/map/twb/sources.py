@@ -79,6 +79,38 @@ def fetch_copernicus():
     return path
 
 
+GEOPORTAL = "https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&dl=1"
+
+
+def _download(url, path):
+    """Atomic, so a broken transfer never looks like a cached file."""
+    if not path.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        urllib.request.urlretrieve(url, tmp)
+        tmp.rename(path)
+    return path
+
+
+def dtm_sheets(bounds):
+    """1:10 000 map sheets (5 x 5 km) that touch the bounds.
+
+    63942: 6 = 500 km east, 39 = 6590 km north, 4 = 540 km east, 2 = south-east quarter.
+    """
+    km5 = 5000
+    for n in range(int((bounds[1] + N0) // km5), int((bounds[3] + N0) // km5) + 1):
+        for e in range(int((bounds[0] + E0) // km5), int((bounds[2] + E0) // km5) + 1):
+            e10, n10 = e // 2, n // 2
+            yield f"{e10 // 10 + 1}{n10 - 620}{e10 % 10}{1 + e % 2 + 2 * (n % 2)}"
+
+
+def fetch_dtm(sheet):
+    """1 m bare-ground lidar model. Land and Spatial Development Board, open data."""
+    path = CACHE / f"{sheet}_dtm_1m.tif"
+    return _download(f"{GEOPORTAL}&page_id=664&andmetyyp=dem_1m_geotiff&kaardiruut={sheet}"
+                     f"&f={sheet}_dtm_1m.tif", path)
+
+
 def name_of(row_names):
     return (row_names or {}).get("primary") if row_names is not None else None
 
