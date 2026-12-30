@@ -3,6 +3,7 @@ import { RAIL_SCALE, SDF_SCALE, texelSize } from '../../map/build/mask';
 import { ICE_GLSL, ICE_ON_ROAD } from '../../map/ice';
 import { BANK_GLSL, BANK_SCALE, KERB_FACE, KERB_SCALE, LANE_SCALE, LOOSE_DEPTH, WALK_SCALE } from '../../map/relief';
 import { SNOW_FIELD_GLSL } from '../../map/SnowField';
+import type { NightLights } from '../NightLights';
 
 /** Values every chunk shares. */
 export interface GroundShared {
@@ -38,7 +39,7 @@ const RELIEF_GLSL = /* glsl */ `
  *  Kerbs come from distance fields, so they stay sharp at any zoom.
  *  `raised` is for the fine tiles near the car, which also move the vertices. */
 export function createGroundMaterial(t: GroundTextures, shared: GroundShared, maskSize: number, chunkSize: number,
-                                     raised: boolean, rich: boolean): THREE.MeshStandardMaterial {
+                                     raised: boolean, rich: boolean, night: NightLights): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   mat.customProgramCacheKey = () => `ground-${raised}-${rich}`;
   mat.onBeforeCompile = (shader) => {
@@ -101,7 +102,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float px = fwidth(vGround.x) + fwidth(vGround.y);
         float fine = 1.0 - smoothstep(0.15, 1.2, px);
         vec4 t0 = texture2D(uNoise, vGround / 61.0), t1 = texture2D(uNoise, vGround / 9.3), t2 = ${rich ? 'texture2D(uNoise, vGround / 2.3)' : 't1'};
-        float stones = ${rich ? 'fine > 0.0 ? textureGrad(uNoise, vGround / 0.71, dFdx(vGround) / 0.71, dFdy(vGround) / 0.71).g : 0.5' : 'grain'};
+        float stones = ${rich ? 'fine > 0.0 ? textureGrad(uNoise, vGround / 0.71, dFdx(vGround) / 0.71, dFdy(vGround) / 0.71).g : 0.5' : 't2.g'};
         float n1 = road > -0.2 && salt < 0.99 ? iceNoise(vGround) : 0.0;
         float slow = t0.r, mid = t1.r, lump = t1.a, grain = t2.g;
         float gone = clamp(moved.x * 9.0, 0.0, 1.0);          // driven over
@@ -212,7 +213,10 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         vec3 r1 = cross(q2, normal), r2 = cross(normal, q1);
         float det = dot(q1, r1);
         vec3 g = sign(det) * (dFdx(gBump) * r1 + dFdy(gBump) * r2);
-        normal = normalize(abs(det) * normal + g * fine);`);
+        normal = normalize(abs(det) * normal + g * fine);`)
+      // Alpha tells the post pass how much this spot mirrors.
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1.0 - smoothstep(0.62, 0.14, gRough);');
+    night.patch(shader);
   };
   return mat;
 }

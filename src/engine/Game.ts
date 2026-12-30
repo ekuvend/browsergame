@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CarSound } from '../audio/CarSound';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { SPAWNS, type Spawn } from '../config/game';
 import type { Quality } from '../config/quality';
@@ -9,9 +10,10 @@ import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
 import { World } from '../map/World';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Environment } from '../render/Environment';
+import { PostPipeline } from '../render/PostPipeline';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Hud } from '../ui/Hud';
-import { BEATER } from '../vehicle/specs/beater';
+import { E36 } from '../vehicle/specs/e36';
 import { Vehicle } from '../vehicle/Vehicle';
 import { VehicleView } from '../vehicle/VehicleView';
 import { EventBus } from './EventBus';
@@ -28,7 +30,7 @@ export class Game {
   world!: World;
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(60, 1, 0.15, 3000);
+  private camera = new THREE.PerspectiveCamera(60, 1, 0.12, 3000);
   private physics!: PhysicsWorld;
   private chase!: ChaseCamera;
   private hud!: Hud;
@@ -36,6 +38,11 @@ export class Game {
   private tracks!: TyreTracks;
   private device!: InputDevice;
   private governor!: QualityGovernor;
+  private view!: VehicleView;
+  private env!: Environment;
+  private post: PostPipeline | null = null;
+  private sound!: CarSound;
+  private time = 0;
   private spawn = 0;
   private safe: SafeSpot[] = [];
   private safeTimer = 0;
@@ -44,7 +51,7 @@ export class Game {
   private pendingSpawn: SafeSpot | null = null;
 
   constructor(canvas: HTMLCanvasElement, private ui: HTMLElement, private quality: Quality) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.quality.post, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.82;
     this.renderer.shadowMap.enabled = true;
@@ -58,13 +65,17 @@ export class Game {
     this.hud = new Hud(this.ui, this.world.manifest.attribution);
     this.hud.loading('Clearing the snow…');
 
-    this.vehicle = new Vehicle(this.physics.world, BEATER, this.world.surfaceAt, this.world);
-    const view = new VehicleView(this.vehicle);
+    this.vehicle = new Vehicle(this.physics.world, E36, this.world.surfaceAt, this.world);
+    const view = (this.view = new VehicleView(this.vehicle, this.world.night));
+    await view.load(baseUrl);
     this.tracks = new TyreTracks(this.vehicle);
     const spray = new SnowSpray(this.vehicle);
     this.scene.add(view.group, this.tracks.mesh, spray.points);
-    this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world);
-    const env = new Environment(this.scene, this.camera, this.quality);
+    this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
+    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer));
+    if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post);
+    this.sound = new CarSound(this.vehicle, () => this.loop.paused);
+    this.events.on('impact', ({ speed }) => this.sound.impact(speed));
     this.device = new Keyboard(window, (a) => this.act(a));
 
     const rules: System = {
@@ -74,10 +85,13 @@ export class Game {
       },
       update: (dt, alpha) => {
         this.watch(dt);
-        view.update(alpha);
+        view.setInside(this.chase.inside);
+        this.sound.inside = this.chase.inside;
+        view.update(dt, alpha);
         this.tracks.update();
         spray.update(dt);
         env.setFocus(this.vehicle.position);
+        this.world.night.night = view.night = env.now.night;
         this.hud.update(this.vehicle);
       },
     };
@@ -86,7 +100,7 @@ export class Game {
       this.vehicle.afterStep();
       if (this.vehicle.impact > 1) this.events.emit('impact', { speed: this.vehicle.impact });
     };
-    const systems: System[] = [rules, this.world, this.chase, env];
+    const systems: System[] = [rules, this.world, this.chase, env, this.sound];
     this.loop = new Loop(systems, step, (dt) => this.render(dt));
     this.governor = new QualityGovernor(this.quality, (scale, radius) => {
       this.world.viewRadius = radius;
@@ -115,7 +129,15 @@ export class Game {
   private render(dt: number): void {
     if (!this.pendingSpawn) this.governor.frame(dt);
     this.renderer.info.reset();
-    this.renderer.render(this.scene, this.camera);
+    this.time += dt;
+    if (this.post) {
+      this.post.far = this.world.viewRadius;
+      this.post.haze = this.env.now.haze;
+      this.post.render(this.scene, this.camera, this.env.now.exposure, this.time);
+    } else {
+      this.renderer.toneMappingExposure = this.env.now.exposure;
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private act(action: Action): void {
@@ -124,6 +146,19 @@ export class Game {
       case 'camera': return this.chase.next();
       case 'debug': return this.debug.toggle();
       case 'help': return this.hud.toggleHelp();
+      case 'up': return this.vehicle.drivetrain.shift(1);
+      case 'down': return this.vehicle.drivetrain.shift(-1);
+      case 'auto': {
+        const d = this.vehicle.drivetrain;
+        d.manual = !d.manual;
+        return this.hud.say(d.manual ? 'You shift: Q and E' : 'Automatic gears');
+      }
+      case 'time': return this.hud.say(this.env.next());
+      case 'horn': return this.sound.horn();
+      case 'mute': return this.hud.say(this.sound.toggle() ? 'Sound on' : 'Sound off');
+      case 'lights':
+        this.view.lights = !(this.view.lights ?? true);
+        return this.hud.say(this.view.lights ? 'Lights on' : 'Lights off');
       case 'pause':
         if (this.pendingSpawn) return;
         this.loop.paused = !this.loop.paused;

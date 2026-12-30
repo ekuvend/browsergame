@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PropAsset } from '../assets/props';
 import { DetailGrids, GROUND_ORDER, GroundDetail } from '../render/GroundDetail';
+import type { NightLights } from '../render/NightLights';
 import { createGroundMaterial, type GroundShared } from '../render/materials/ground';
 import type { BuiltChunk } from './build/chunk';
 import type { MarkData } from './build/marks';
@@ -61,6 +62,7 @@ export interface ViewShared {
   detail: DetailGrids;
   ground: GroundShared;
   richGround: boolean;
+  night: NightLights;
   anisotropy: number;
   materials: { solid: THREE.Material; fence: THREE.Material; paint: THREE.Material };
   props: Record<string, PropAsset>;
@@ -202,7 +204,7 @@ export class ChunkView {
 
   private material(raised: boolean): THREE.MeshStandardMaterial {
     return createGroundMaterial({ mask: this.mask, relief: this.relief, grid: this.grid ?? this.mask },
-      this.shared.ground, this.chunk.maskSize, this.shared.manifest.chunkSize, raised, this.shared.richGround);
+      this.shared.ground, this.chunk.maskSize, this.shared.manifest.chunkSize, raised, this.shared.richGround, this.shared.night);
   }
 
   /** Picks the finely drawn tiles around the car (chunk-local x, z). */

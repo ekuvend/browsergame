@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { skyUniforms } from '../render/atmosphere';
+import type { NightLights } from '../render/NightLights';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** One mesh per prop kind, shared by every chunk and drawn instanced. */
@@ -119,8 +121,13 @@ const SIGNAL_GLSL = /* glsl */ `
     return lamp < 4.5 ? step(14.0, s) : walk;
   }`;
 
-function signalMaterial(clock: { value: number }): THREE.Material {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+/** Lit by the whole sky when there is power for it. */
+function matt(p: THREE.MeshLambertMaterialParameters, rich: boolean): THREE.Material {
+  return rich ? new THREE.MeshStandardMaterial({ ...(p as THREE.MeshStandardMaterialParameters), roughness: 0.75 }) : new THREE.MeshLambertMaterial(p);
+}
+
+function signalMaterial(clock: { value: number }, rich: boolean, night: NightLights): THREE.Material {
+  const m = matt({ vertexColors: true, side: THREE.DoubleSide }, rich);
   m.customProgramCacheKey = () => 'signal';
   m.onBeforeCompile = (s) => {
     s.uniforms.uClock = clock;
@@ -138,22 +145,29 @@ function signalMaterial(clock: { value: number }): THREE.Material {
       .replace('#include <emissivemap_fragment>', `
         if (vLamp > 0.5) {
           vec3 c = vLamp < 1.5 || (vLamp > 3.5 && vLamp < 4.5) ? vec3(1.0, 0.045, 0.02) : vLamp < 2.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.01, 1.0, 0.30);
-          totalEmissiveRadiance += c * (0.03 + 1.5 * signalOn(floor(vLamp + 0.5), step(0.5, vPhase), uClock));
+          totalEmissiveRadiance += c * (0.02 + 2.6 * signalOn(floor(vLamp + 0.5), step(0.5, vPhase), uClock));
         }`);
+    night.patch(s);
   };
   return m;
 }
 
-export function createPropAssets(clock: { value: number }): Record<string, PropAsset> {
-  const painted = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function createPropAssets(clock: { value: number }, rich: boolean, night: NightLights): Record<string, PropAsset> {
+  const painted = matt({ vertexColors: true }, rich), lampMat = matt({ vertexColors: true }, rich);
+  painted.onBeforeCompile = (s) => night.patch(s);
+  painted.customProgramCacheKey = () => 'painted';
+  lampMat.customProgramCacheKey = () => 'lamp';
   // Bright vertex colours (the lamp head) glow.
   lampMat.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>',
-      'totalEmissiveRadiance += step(2.0, vColor.r + vColor.g) * vec3(1.6, 1.05, 0.5);');
+    s.uniforms.uNight = skyUniforms.uNight;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',
+      'totalEmissiveRadiance += step(1.99, vColor.r + vColor.g) * step(vColor.b, 0.7) * vec3(1.0, 0.74, 0.44) * uNight * 7.0;');
+    night.patch(s);
   };
-  const bare = new THREE.MeshLambertMaterial({ map: bareTreeTexture(), alphaTest: 0.28, side: THREE.DoubleSide });
-  const signals = signalMaterial(clock);
+  const bare = matt({ map: bareTreeTexture(), alphaTest: 0.28, side: THREE.DoubleSide }, rich);
+  bare.onBeforeCompile = (s) => night.patch(s);
+  bare.customProgramCacheKey = () => 'bare';
+  const signals = signalMaterial(clock, rich, night);
 
   const cone = (r: number, h: number, y: number, c: number) => paint(new THREE.ConeGeometry(r, h, 7, 1, true).translate(0, y, 0), c);
   const conifer = mergeGeometries([

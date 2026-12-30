@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { skyUniforms } from '../atmosphere';
+import type { NightLights } from '../NightLights';
 import { STYLE } from '../../map/build/mesh';
 
 const is = (s: keyof typeof STYLE) => `(vStyle == ${STYLE[s]}.0)`;
@@ -81,17 +83,20 @@ const FACADE = /* glsl */ `
     }
     bars = mix(box(a, pane, px) * (office ? 1.0 : 0.88), bars, crisp) * open;
     vec3 frameCol = office ? vec3(0.09, 0.10, 0.11) : fract(vSeed * 5.3) > 0.35 ? vec3(0.60, 0.60, 0.58) : vec3(0.17, 0.12, 0.09);
-    float lit = step(0.80, h21(id * 1.7 + 11.0));
+    float lit = step(mix(0.86, 0.52, uNight), h21(id * 1.7 + 11.0));
     vec3 eye = normalize(vViewPosition), n = normalize(vNormal);
     float graze = pow(1.0 - clamp(abs(dot(eye, n)), 0.0, 1.0), 3.0);
     vec3 inside = mix(vec3(0.028, 0.034, 0.044), vec3(0.10, 0.10, 0.095), dice * step(0.4, dice) * step(-0.1, at.y) * (shop || office ? 0.25 : 1.0));  // curtains
-    inside += vec3(0.30, 0.36, 0.44) * (0.10 + 0.75 * graze) * (0.75 + 0.35 * at.y / size.y);
+    #ifndef STANDARD
+    inside += vec3(0.30, 0.36, 0.44) * (0.10 + 0.75 * graze) * (0.75 + 0.35 * at.y / size.y) * (1.0 - uNight);
+    #endif
     inside *= 1.0 - 0.55 * smoothstep(size.y - 0.22, size.y - 0.04, at.y);
     col = mix(col, frameCol, glass);
     col = mix(col, inside, bars);
+    gGloss = bars;
     vec3 lamp = mix(vec3(1.0, 0.60, 0.26), vec3(1.0, 0.82, 0.56), dice);
     float far = 1.0 - crisp;
-    gGlow = bars * mix(lit, 0.2, far * 0.5) * lamp * (shop ? 0.9 : 0.62) * (0.85 + 0.2 * rough_.r);
+    gGlow = bars * mix(lit, mix(0.14, 0.48, uNight), far * 0.5) * lamp * (shop ? 0.9 : 0.62) * (0.85 + 0.2 * rough_.r);
     if (shop) gGlow += bars * lamp * 0.05 * smoothstep(-size.y, size.y, at.y);
     // Snow on the sill
     float ledge = band(at.y, -size.y - 0.11, -size.y - 0.03, px) * (1.0 - smoothstep(size.x + 0.10, size.x + 0.10 + px, a.x)) * open;
@@ -132,8 +137,9 @@ const FACADE = /* glsl */ `
     col = mix(tar * mix(1.3, 0.8, wheel), vec3(0.30, 0.305, 0.32) * (0.8 + 0.4 * t.a), slush);
   }`;
 
-function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Texture, fence: boolean): void {
+function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Texture, fence: boolean, rich: boolean): void {
   shader.uniforms.uNoise = { value: noise };
+  shader.uniforms.uNight = skyUniforms.uNight;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
       attribute vec4 tint; attribute vec4 wall; attribute vec2 foot;
@@ -146,13 +152,13 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
     .replace('#include <common>', `#include <common>
       uniform sampler2D uNoise;
       varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vSeed;
-      vec3 gGlow;
+      vec3 gGlow; float gGloss; uniform float uNight;
       float h21(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + vSeed); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.7); }
       float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
       float box(vec2 a, vec2 h, float w) { vec2 s = 1.0 - smoothstep(h - w, h + w, a); return s.x * s.y; }`)
     .replace('#include <color_fragment>', `
       vec3 col = pow(vTint, vec3(2.2));
-      gGlow = vec3(0.0);
+      gGlow = vec3(0.0); gGloss = 0.0;
       ${fence ? `
       float fw = fwidth(vWall.x) * 7.0;
       float bar = abs(fract(vWall.x * 7.0) - 0.5);
@@ -160,14 +166,22 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
       if (fw < 0.8 && bar > 0.14 + fw * 0.3 && railing < 0.5) discard;
       if (fw >= 0.8 && fract(gl_FragCoord.x * 0.5 + gl_FragCoord.y * 0.25) > 0.4) discard;` : FACADE}
       diffuseColor.rgb = col;`)
-    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow;');
+    .replace('#include <normal_fragment_maps>', rich && !fence ? `
+      // Old panes are never flat: each mirrors a little askew.
+      if (gGloss > 0.5) normal = normalize(normal + (vec3(texture2D(uNoise, vWall.xy / 5.1 + vSeed).ra, 0.5) - 0.5) * 0.05);` : '')
+    .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow * mix(0.55, 0.36, uNight);')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.92, 0.07, gGloss);');
 }
 
-export function createStructureMaterials(noise: THREE.Texture) {
+/** `rich`: panes mirror the sky, walls take the light of the whole sky. */
+export function createStructureMaterials(noise: THREE.Texture, rich: boolean, night: NightLights) {
   const make = (fence: boolean) => {
-    const m = new THREE.MeshLambertMaterial();
+    const m = rich ? new THREE.MeshStandardMaterial({ roughness: 0.9 }) : new THREE.MeshLambertMaterial();
     m.customProgramCacheKey = () => (fence ? 'fence' : 'structure');
-    m.onBeforeCompile = (s) => patch(s, noise, fence);
+    m.onBeforeCompile = (s) => {
+      patch(s, noise, fence, rich);
+      night.patch(s);
+    };
     return m;
   };
   return { solid: make(false), fence: make(true) };

@@ -1,64 +1,145 @@
 import * as THREE from 'three';
 import type { Quality } from '../config/quality';
 import type { System } from '../engine/Loop';
+import { CLOUD_GLSL, SKIES, SKY_GLSL, skyUniforms, type Sky } from './atmosphere';
 
-const HORIZON = new THREE.Color(0xc3cad6);
-const ZENITH = new THREE.Color(0x6f8db4);
-const SUN = new THREE.Color(0xffd2a0);
-const SHADOW_HALF = 130;
+const SHADOW_HALF = 120;
+/** Seconds from one time of day to the next. */
+const TURN = 5;
 
-/** Late winter afternoon: low sun, haze, falling snow, open sea. */
+type Numeric = Exclude<keyof Sky, 'name'>;
+const FIELDS: Numeric[] = ['sunHeight', 'sunBearing', 'sun', 'sunPower', 'horizon', 'zenith', 'town', 'clouds', 'night', 'exposure', 'haze', 'snowfall'];
+
+/** Sun, sky, reflections of the sky, falling snow and the open sea. */
 export class Environment implements System {
-  private sun = new THREE.DirectionalLight(SUN, 3.1);
-  private sunDir: THREE.Vector3;
+  /** The sky as it is now, between two presets. */
+  readonly now: Sky = structuredClone(SKIES[0]);
+  private from: Sky = structuredClone(SKIES[0]);
+  private to = 0;
+  private mix = 1;
+  private sun = new THREE.DirectionalLight(0xffffff, 1);
+  private hemi: THREE.HemisphereLight | null = null;
   private sky: THREE.Mesh;
+  private dome: THREE.Mesh;
   private sea: THREE.Mesh;
   private flakes: THREE.Points;
-  private time = { value: 0 };
-  private fog: THREE.Fog;
+  private fog: THREE.Fog | null = null;
   private focus = new THREE.Vector3();
+  private pmrem: THREE.PMREMGenerator;
+  private small = new THREE.Scene();
+  private floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  private mirror: THREE.WebGLRenderTarget | null = null;
+  private stale = 0;
+  private flakeLight = { value: new THREE.Color() };
 
-  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality) {
-    // Tallinn, short winter day: sun low in the south-west.
-    this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 17), THREE.MathUtils.degToRad(-38));
-    scene.fog = this.fog = new THREE.Fog(HORIZON, 60, quality.viewRadius);
-    scene.background = HORIZON;
-    scene.add(new THREE.HemisphereLight(0xbfd2f0, 0x8f97a5, 1.75));
-
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer) {
+    if (!quality.post) {
+      scene.fog = this.fog = new THREE.Fog(0xffffff, 60, quality.viewRadius);
+      scene.add((this.hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1)));
+    }
     const s = this.sun;
     s.castShadow = true;
     s.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
     Object.assign(s.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 700 });
-    s.shadow.bias = -0.0012;
-    s.shadow.normalBias = 0.2;
+    s.shadow.bias = -0.0008;
+    s.shadow.normalBias = 0.12;
     scene.add(s, s.target);
 
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
+    const material = (disc: number) => new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: { a: { value: HORIZON }, b: { value: ZENITH }, sun: { value: this.sunDir }, c: { value: SUN } },
+      uniforms: { ...skyUniforms, uDisc: { value: disc } },
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
-      fragmentShader: `varying vec3 d; uniform vec3 a; uniform vec3 b; uniform vec3 c; uniform vec3 sun;
+      fragmentShader: `varying vec3 d; uniform float uDisc; ${SKY_GLSL} ${CLOUD_GLSL}
         void main() {
-          vec3 n = normalize(d);
-          vec3 col = mix(a, b, pow(clamp(n.y * 1.5, 0.0, 1.0), 0.7));
-          float g = max(dot(n, sun), 0.0);
-          col += c * (0.22 * pow(g, 6.0) + 0.9 * pow(g, 350.0)) * smoothstep(-0.02, 0.12, n.y);
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(fullSky(normalize(d), uDisc), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+    });
+    const ball = new THREE.SphereGeometry(1, 32, 24);
+    this.sky = new THREE.Mesh(ball, material(1));
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     scene.add(this.sky);
 
-    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x33434f, roughness: 0.3, metalness: 0.1 }));
+    // A small copy of the outdoors: what polished things mirror and shade is lit by.
+    this.dome = new THREE.Mesh(ball, material(0));
+    this.dome.frustumCulled = false;
+    this.dome.renderOrder = -1;
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-Math.PI / 2).translate(0, -1.2, 0), new THREE.MeshBasicMaterial({ toneMapped: false }));
+    this.small.add(this.dome, this.floor);
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x17242c, roughness: 0.16, metalness: 0 }));
     this.sea.position.y = -0.35;
     scene.add(this.sea);
 
     this.flakes = this.createSnow(quality.snowflakes);
     scene.add(this.flakes);
+    this.apply();
+    this.reflect();
+  }
+
+  get name(): string {
+    return SKIES[this.to].name;
+  }
+
+  /** Next time of day. Returns its name. */
+  next(): string {
+    this.setTime((this.to + 1) % SKIES.length);
+    return this.name;
+  }
+
+  setTime(i: number, atOnce = false): void {
+    this.from = structuredClone(this.now);
+    this.to = i;
+    this.mix = atOnce ? 1 : 0;
+    if (!atOnce) return;
+    this.blend(1);
+    this.apply();
+    this.reflect();
+  }
+
+  private blend(k: number): void {
+    const a = this.from, b = SKIES[this.to], t = k * k * (3 - 2 * k);
+    for (const f of FIELDS) {
+      const x = a[f], y = b[f];
+      if (Array.isArray(x) && Array.isArray(y)) (this.now[f] as number[]) = x.map((v, i) => v + (y[i] - v) * t);
+      else (this.now[f] as number) = (x as number) + ((y as number) - (x as number)) * t;
+    }
+  }
+
+  private apply(): void {
+    const n = this.now, u = skyUniforms;
+    u.uSunDir.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - n.sunHeight), THREE.MathUtils.degToRad(180 - n.sunBearing));
+    u.uSunCol.value.set(...n.sun).multiplyScalar(n.sunPower * 0.5);
+    u.uHorizon.value.set(...n.horizon);
+    u.uZenith.value.set(...n.zenith);
+    u.uTown.value.set(...n.town);
+    u.uClouds.value = n.clouds;
+    u.uNight.value = n.night;
+    this.sun.color.setRGB(...n.sun);
+    this.sun.intensity = n.sunPower;
+    this.flakeLight.value.setRGB(...n.horizon).multiplyScalar(1.35).addScalar(0.05 * n.night);
+    const m = this.flakes.geometry;
+    m.setDrawRange(0, Math.round(this.quality.snowflakes * n.snowfall));
+    const mean = n.horizon.map((h, i) => h * 0.6 + n.zenith[i] * 0.4 + n.town[i] * 0.5);
+    // Snow throws the light of the sky and the low sun back up.
+    this.floor.material.color.setRGB(...(mean.map((v, i) => v * 0.62 + n.sun[i] * n.sunPower * 0.045) as [number, number, number]));
+    if (this.hemi) {
+      this.hemi.color.setRGB(...(mean as [number, number, number])).multiplyScalar(3.4);
+      this.hemi.groundColor.setRGB(...(mean as [number, number, number])).multiplyScalar(2.2);
+    }
+    this.fog?.color.setRGB(...(n.horizon.map((h, i) => h + n.town[i]) as [number, number, number]));
+  }
+
+  /** Bakes the sky into the map that lights and mirrors. */
+  private reflect(): void {
+    const old = this.mirror;
+    this.mirror = this.pmrem.fromScene(this.small, 0.01, 0.1, 100);
+    this.scene.environment = this.mirror.texture;
+    old?.dispose();
+    this.stale = 0;
   }
 
   /** Points wrap in a box around the camera; all motion is on the GPU. */
@@ -68,26 +149,30 @@ export class Environment implements System {
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { t: this.time, h: { value: 1 } },
-      vertexShader: `uniform float t; uniform float h; varying float fade;
+      uniforms: { uSkyTime: skyUniforms.uSkyTime, h: { value: 1 }, light: this.flakeLight },
+      vertexShader: `uniform float uSkyTime; uniform float h; varying float fade;
         void main() {
+          float t = uSkyTime;
           vec3 box = vec3(44.0, 22.0, 44.0);
-          vec3 fall = vec3(0.9 * t + sin(t * 0.7 + position.z * 40.0) * 0.5, -1.7 * t * (0.8 + position.x * 0.4), 0.5 * t);
+          vec3 fall = vec3(0.9 * t + sin(t * 0.7 + position.z * 40.0) * 0.5, -1.5 * t * (0.8 + position.x * 0.4), 0.5 * t + cos(t * 0.9 + position.x * 30.0) * 0.4);
           vec3 p = mod(position * box + fall - cameraPosition, box) - box * 0.5;
           vec4 v = viewMatrix * vec4(p + cameraPosition, 1.0);
           gl_Position = projectionMatrix * v;
-          float size = 0.026 * h * projectionMatrix[1][1] / max(-v.z, 0.3);
+          float size = (0.012 + 0.016 * fract(position.x * 91.0)) * h * projectionMatrix[1][1] / max(-v.z, 0.3);
           gl_PointSize = clamp(size, 1.0, 9.0);
           fade = min(size, 1.0) * smoothstep(22.0, 12.0, -v.z) * smoothstep(0.6, 2.0, -v.z);
         }`,
-      fragmentShader: `varying float fade;
+      fragmentShader: `varying float fade; uniform vec3 light;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), fade * 0.7 * smoothstep(0.5, 0.2, d));
+          gl_FragColor = vec4(light, fade * 0.7 * smoothstep(0.5, 0.2, d));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }`,
     });
     const points = new THREE.Points(g, m);
     points.frustumCulled = false;
+    points.renderOrder = 8;
     points.onBeforeRender = (r) => (m.uniforms.h.value = r.domElement.height / 2);
     return points;
   }
@@ -97,22 +182,32 @@ export class Environment implements System {
   }
 
   setViewRadius(r: number): void {
+    if (!this.fog) return;
     this.fog.far = r;
     this.fog.near = r * 0.12;
   }
 
   update(dt: number): void {
-    this.time.value += dt;
+    skyUniforms.uSkyTime.value += dt;
+    if (this.mix < 1) {
+      this.mix = Math.min(1, this.mix + dt / TURN);
+      this.blend(this.mix);
+      this.apply();
+      this.stale += dt;
+      if (this.stale > 0.4 || this.mix === 1) this.reflect();
+    }
     // Move the shadow box in whole texels, or shadow edges crawl.
     const step = (SHADOW_HALF * 2) / this.quality.shadowSize * 8;
     const snap = (v: number) => Math.round(v / step) * step;
     this.sun.target.position.set(snap(this.focus.x), snap(this.focus.y), snap(this.focus.z));
-    this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 350);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(skyUniforms.uSunDir.value, 350);
     this.sea.position.x = this.camera.position.x;
     this.sea.position.z = this.camera.position.z;
   }
 
   dispose(): void {
     this.scene.remove(this.sky, this.sea, this.flakes, this.sun);
+    this.mirror?.dispose();
+    this.pmrem.dispose();
   }
 }

@@ -1,4 +1,5 @@
 import type { DetailLevels } from '../render/GroundDetail';
+import type { PostOptions } from '../render/PostPipeline';
 
 export interface Quality {
   name: string;
@@ -16,17 +17,21 @@ export interface Quality {
   /** Fine grain, cracks and patches in the ground shader. */
   richGround: boolean;
   anisotropy: number;
+  /** Occlusion, wet reflections, bloom, air. null draws straight to the screen. */
+  post: PostOptions | null;
 }
 
 export const QUALITY: Record<string, Quality> = {
   low: {
-    name: 'low', viewRadius: 550, maskSize: 256, shadowSize: 1024, maxPixelRatio: 1, snowflakes: 1500, detail: [[24, 32], [64, 16]], snowField: 512, richGround: false, anisotropy: 1,
+    name: 'low', viewRadius: 550, maskSize: 256, shadowSize: 1024, maxPixelRatio: 1, snowflakes: 1500, detail: [[24, 32], [64, 16]], snowField: 512, richGround: false, anisotropy: 1, post: null,
   },
   medium: {
     name: 'medium', viewRadius: 900, maskSize: 512, shadowSize: 2048, maxPixelRatio: 1, snowflakes: 4000, detail: [[14, 64], [40, 32], [84, 16]], snowField: 1024, richGround: true, anisotropy: 4,
+    post: { samples: 4, aoDirections: 3, aoSteps: 3, reflectionSteps: 14, bloomLevels: 5 },
   },
   high: {
     name: 'high', viewRadius: 1400, maskSize: 512, shadowSize: 4096, maxPixelRatio: 2, snowflakes: 8000, detail: [[24, 64], [64, 32], [150, 16]], snowField: 1024, richGround: true, anisotropy: 8,
+    post: { samples: 4, aoDirections: 4, aoSteps: 5, reflectionSteps: 26, bloomLevels: 6 },
   },
 };
 

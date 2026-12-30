@@ -9,6 +9,7 @@ import { PoleColliders } from '../physics/PoleColliders';
 import { DetailGrids } from '../render/GroundDetail';
 import type { GroundShared } from '../render/materials/ground';
 import { createPaintMaterial } from '../render/materials/paint';
+import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
 import type { SnowGround } from '../vehicle/snow';
 import { createStructureMaterials } from '../render/materials/structure';
@@ -36,6 +37,7 @@ const key = (cx: number, cz: number) => `${cx},${cz}`;
 /** Streams chunks around a focus point and answers questions about the map. */
 export class World implements System, SnowGround {
   readonly snow: SnowField;
+  readonly night = new NightLights();
   private ground: GroundShared;
   private detailAt = new THREE.Vector2(Infinity, Infinity);
   private clock = { value: 0 };
@@ -65,8 +67,8 @@ export class World implements System, SnowGround {
       uFade: { value: new THREE.Vector2(detail.reach * 0.7, detail.reach) },
     };
     this.shared = {
-      manifest, detail, ground: this.ground, richGround: quality.richGround, anisotropy: quality.anisotropy, props: createPropAssets(this.clock),
-      materials: { ...createStructureMaterials(noise), paint: createPaintMaterial(noise) },
+      manifest, detail, ground: this.ground, richGround: quality.richGround, anisotropy: quality.anisotropy, props: createPropAssets(this.clock, !!quality.post, this.night), night: this.night,
+      materials: { ...createStructureMaterials(noise, !!quality.post, this.night), paint: createPaintMaterial(noise, this.night) },
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
     this.poles = new PoleColliders(physics.world);
@@ -114,6 +116,7 @@ export class World implements System, SnowGround {
         c.view.dispose();
         c.collider?.dispose();
         this.live.delete(k);
+        this.night.touch();
         continue;
       }
       c.view.setDistance(d);
@@ -124,6 +127,7 @@ export class World implements System, SnowGround {
       }
     }
     this.request(x, z);
+    this.night.update(dt, x, z, this.lamps);
     this.poles.update(x, z, this.polesNear);
   }
 
@@ -156,6 +160,7 @@ export class World implements System, SnowGround {
     this.pending.delete(k);
     const view = new ChunkView(data, this.shared);
     this.scene.add(view.group);
+    this.night.touch();
     this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 
@@ -222,6 +227,23 @@ export class World implements System, SnowGround {
     }
     return this.manifest.names[found];
   }
+
+  private lamps = (each: (l: LampSpot) => void): void => {
+    const spot = { x: 0, y: 0, z: 0, high: 8 }, kinds = this.manifest.propKinds;
+    for (const [kind, high, out] of [['lamp', 8, 1.4], ['lamp_low', 4, 0]] as const) {
+      const k = kinds.indexOf(kind);
+      if (k < 0) continue;
+      for (const { data: d } of this.live.values())
+        for (let i = d.propStart[k]; i < d.propStart[k + 1]; i++) {
+          const [x, y, z, , yaw] = d.props.subarray(i * 5, i * 5 + 5);
+          spot.x = d.cx * this.size + x + Math.cos(yaw) * out;
+          spot.y = y;
+          spot.z = d.cz * this.size + z - Math.sin(yaw) * out;
+          spot.high = high;
+          each(spot);
+        }
+    }
+  };
 
   private polesNear = (x: number, z: number, r: number): [number, number, number, number][] => {
     const out: [number, number, number, number][] = [];

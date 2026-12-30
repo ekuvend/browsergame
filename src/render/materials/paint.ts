@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import type { NightLights } from '../NightLights';
 
 /** Road paint. Wear and snow come from the same noise as the asphalt below. */
-export function createPaintMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
+export function createPaintMaterial(noise: THREE.Texture, night: NightLights): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xd9dbdc, roughness: 0.6, transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -33,6 +34,7 @@ export function createPaintMaterial(noise: THREE.Texture): THREE.MeshStandardMat
         diffuseColor.a = on * (0.30 + 0.70 * worn) * clamp(vLook * 1.05 - hidden, 0.0, 1.0);
         if (diffuseColor.a < 0.02) discard;
         diffuseColor.rgb *= 0.82 + 0.25 * lump;`);
+    night.patch(s);
   };
   return mat;
 }
