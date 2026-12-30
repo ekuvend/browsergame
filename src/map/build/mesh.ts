@@ -1,0 +1,77 @@
+/** Growable triangle mesh with the vertex layout of the structure material. */
+export interface MeshData {
+  position: Float32Array<ArrayBuffer>;
+  normal: Int8Array<ArrayBuffer>;
+  /** rgb + style id (see STYLE). */
+  tint: Uint8Array<ArrayBuffer>;
+  /** metres along wall, metres up from its foot, wall length, wall height */
+  wall: Float32Array<ArrayBuffer>;
+  index: Uint32Array<ArrayBuffer>;
+}
+
+export const STYLE = { plain: 0, homes: 1, office: 2, hall: 3, stone: 4, snow: 5, fence: 6 } as const;
+
+export type Rgb = readonly [number, number, number];
+
+export class MeshBuilder {
+  private p: number[] = [];
+  private n: number[] = [];
+  private t: number[] = [];
+  private w: number[] = [];
+  private i: number[] = [];
+
+  get count(): number {
+    return this.p.length / 3;
+  }
+
+  vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, c: Rgb, style: number, u = 0, v = 0, len = 0, h = 0): number {
+    this.p.push(x, y, z);
+    this.n.push(nx * 127, ny * 127, nz * 127, 0);
+    this.t.push(c[0], c[1], c[2], style);
+    this.w.push(u, v, len, h);
+    return this.p.length / 3 - 1;
+  }
+
+  tri(a: number, b: number, c: number): void {
+    this.i.push(a, b, c);
+  }
+
+  /** Vertical wall from a to b. It faces right of the walk direction (y up). */
+  wall(ax: number, az: number, bx: number, bz: number, y0a: number, y0b: number, y1a: number, y1b: number,
+       c: Rgb, style: number, u0 = 0, len?: number, foot = Math.min(y0a, y0b), height = Math.max(y1a, y1b) - foot): void {
+    const l = Math.hypot(bx - ax, bz - az);
+    if (l < 1e-3) return;
+    const nx = -(bz - az) / l, nz = (bx - ax) / l;
+    const full = len ?? l;
+    const a0 = this.vertex(ax, y0a, az, nx, 0, nz, c, style, u0, y0a - foot, full, height);
+    const b0 = this.vertex(bx, y0b, bz, nx, 0, nz, c, style, u0 + l, y0b - foot, full, height);
+    const b1 = this.vertex(bx, y1b, bz, nx, 0, nz, c, style, u0 + l, y1b - foot, full, height);
+    const a1 = this.vertex(ax, y1a, az, nx, 0, nz, c, style, u0, y1a - foot, full, height);
+    this.tri(a0, b0, b1);
+    this.tri(a0, b1, a1);
+  }
+
+  build(): MeshData {
+    return {
+      position: new Float32Array(this.p), normal: new Int8Array(this.n), tint: new Uint8Array(this.t),
+      wall: new Float32Array(this.w), index: new Uint32Array(this.i),
+    };
+  }
+}
+
+/** Plain triangles for the physics engine. */
+export class ColliderBuilder {
+  private p: number[] = [];
+  private i: number[] = [];
+
+  quad(ax: number, ay: number, az: number, bx: number, by: number, bz: number,
+       cx: number, cy: number, cz: number, dx: number, dy: number, dz: number): void {
+    const o = this.p.length / 3;
+    this.p.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+    this.i.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+
+  build() {
+    return { vertices: new Float32Array(this.p), indices: new Uint32Array(this.i) };
+  }
+}

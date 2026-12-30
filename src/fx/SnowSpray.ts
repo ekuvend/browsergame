@@ -1,0 +1,68 @@
+import * as THREE from 'three';
+import type { Vehicle } from '../vehicle/Vehicle';
+
+const MAX = 700;
+
+/** Pooled snow dust thrown by sliding wheels. */
+export class SnowSpray {
+  readonly points: THREE.Points;
+  private pos = new Float32Array(MAX * 3);
+  private vel = new Float32Array(MAX * 3);
+  /** age, lifetime */
+  private life = new Float32Array(MAX * 2);
+  private next = 0;
+  private debt = [0, 0, 0, 0];
+
+  constructor(private vehicle: Vehicle) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('life', new THREE.BufferAttribute(this.life, 2).setUsage(THREE.DynamicDrawUsage));
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { h: { value: 1 } },
+      vertexShader: `attribute vec2 life; uniform float h; varying float a;
+        void main() {
+          float k = life.y > 0.0 ? life.x / life.y : 1.0;
+          vec4 v = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = k < 1.0 ? projectionMatrix * v : vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = min((0.22 + 1.1 * k) * h * projectionMatrix[1][1] / max(-v.z, 0.5), 220.0);
+          a = (1.0 - k) * min(k * 12.0, 1.0) * smoothstep(0.5, 2.5, -v.z);
+        }`,
+      fragmentShader: `varying float a; void main() {
+          float d = length(gl_PointCoord - 0.5);
+          gl_FragColor = vec4(vec3(0.86, 0.89, 0.94), a * 0.30 * smoothstep(0.5, 0.0, d));
+        }`,
+    });
+    this.points = new THREE.Points(g, m);
+    this.points.frustumCulled = false;
+    this.points.onBeforeRender = (r) => (m.uniforms.h.value = r.domElement.height / 2);
+  }
+
+  update(dt: number): void {
+    const { wheels, body } = this.vehicle;
+    const v = body.linvel();
+    wheels.forEach((w, i) => {
+      const power = w.grounded ? w.surface.spray * Math.min(Math.max(w.slipSpeed - 1.5, 0) / 9, 1) : 0;
+      this.debt[i] += power * 110 * dt;
+      while (this.debt[i] >= 1) {
+        this.debt[i]--;
+        const n = this.next;
+        this.next = (n + 1) % MAX;
+        const r = () => Math.random() - 0.5;
+        this.pos.set([w.contact.x + r() * 0.25, w.contact.y + 0.06, w.contact.z + r() * 0.25], n * 3);
+        this.vel.set([v.x * 0.35 + r() * 2.2, 0.6 + Math.random() * 1.8 * power + 0.3, v.z * 0.35 + r() * 2.2], n * 3);
+        this.life.set([0, 0.5 + Math.random() * 0.7], n * 2);
+      }
+    });
+    for (let i = 0; i < MAX; i++) {
+      if (this.life[i * 2] >= this.life[i * 2 + 1]) continue;
+      this.life[i * 2] += dt;
+      this.vel[i * 3 + 1] -= 2.6 * dt;
+      for (let k = 0; k < 3; k++) {
+        this.vel[i * 3 + k] *= 1 - 1.6 * dt;
+        this.pos[i * 3 + k] += this.vel[i * 3 + k] * dt;
+      }
+    }
+    this.points.geometry.attributes.position.needsUpdate = true;
+    this.points.geometry.attributes.life.needsUpdate = true;
+  }
+}

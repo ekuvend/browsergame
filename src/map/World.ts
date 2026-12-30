@@ -1,0 +1,208 @@
+import * as THREE from 'three';
+import { createPropAssets } from '../assets/props';
+import type { Quality } from '../config/quality';
+import { SURFACES, type Surface } from '../config/surfaces';
+import type { System } from '../engine/Loop';
+import { ChunkCollider } from '../physics/ChunkCollider';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { PoleColliders } from '../physics/PoleColliders';
+import { createStructureMaterials } from '../render/materials/structure';
+import type { BuiltChunk } from './build/chunk';
+import { ChunkLoader } from './ChunkLoader';
+import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
+import type { Manifest } from './format';
+import { SurfaceSampler } from './SurfaceSampler';
+
+/** Colliders exist within this distance of the car. */
+const COLLIDER_RADIUS = 110;
+/** Unload a little later than load, so borders do not flicker. */
+const HYSTERESIS = 180;
+
+interface LiveChunk {
+  data: BuiltChunk;
+  view: ChunkView;
+  surface: SurfaceSampler;
+  collider: ChunkCollider | null;
+}
+
+const key = (cx: number, cz: number) => `${cx},${cz}`;
+
+/** Streams chunks around a focus point and answers questions about the map. */
+export class World implements System {
+  viewRadius: number;
+  readonly loader: ChunkLoader;
+  private live = new Map<string, LiveChunk>();
+  private pending = new Set<string>();
+  private failed = new Map<string, number>();
+  private ready: BuiltChunk[] = [];
+  private available: Set<string>;
+  private shared: ViewShared;
+  private poles: PoleColliders;
+  private focus = new THREE.Vector3();
+  private size: number;
+
+  private constructor(readonly manifest: Manifest, baseUrl: string, private scene: THREE.Scene,
+                      private physics: PhysicsWorld, quality: Quality) {
+    this.size = manifest.chunkSize;
+    this.viewRadius = quality.viewRadius;
+    this.available = new Set(manifest.chunks.map(([x, z]) => key(x, z)));
+    this.loader = new ChunkLoader(manifest, baseUrl, quality.maskSize);
+    this.shared = {
+      manifest, materials: createStructureMaterials(), props: createPropAssets(),
+      topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell),
+    };
+    this.poles = new PoleColliders(physics.world);
+  }
+
+  static async load(baseUrl: string, scene: THREE.Scene, physics: PhysicsWorld, quality: Quality): Promise<World> {
+    const res = await fetch(`${baseUrl}manifest.json`);
+    if (!res.ok) throw new Error(`World manifest: ${res.status}`);
+    return new World(await res.json(), baseUrl, scene, physics, quality);
+  }
+
+  get stats() {
+    return { live: this.live.size, pending: this.pending.size + this.ready.length };
+  }
+
+  setFocus(p: { x: number; y: number; z: number }): void {
+    this.focus.set(p.x, p.y, p.z);
+  }
+
+  /** Distance from a point to a chunk's box. */
+  private distance(cx: number, cz: number, x: number, z: number): number {
+    const dx = Math.max(cx * this.size - x, 0, x - (cx + 1) * this.size);
+    const dz = Math.max(cz * this.size - z, 0, z - (cz + 1) * this.size);
+    return Math.hypot(dx, dz);
+  }
+
+  update(): void {
+    const { x, z } = this.focus;
+    // One upload per frame keeps the frame time flat.
+    this.ready.sort((a, b) => this.distance(b.cx, b.cz, x, z) - this.distance(a.cx, a.cz, x, z));
+    const next = this.ready.pop();
+    if (next) this.attach(next);
+
+    for (const [k, c] of this.live) {
+      const d = this.distance(c.data.cx, c.data.cz, x, z);
+      if (d > this.viewRadius + HYSTERESIS) {
+        c.view.dispose();
+        c.collider?.dispose();
+        this.live.delete(k);
+        continue;
+      }
+      c.view.setDistance(d);
+      if (d < COLLIDER_RADIUS) c.collider ??= new ChunkCollider(this.physics.world, c.data, this.manifest);
+      else if (d > COLLIDER_RADIUS + 60 && c.collider) {
+        c.collider.dispose();
+        c.collider = null;
+      }
+    }
+    this.request(x, z);
+    this.poles.update(x, z, this.polesNear);
+  }
+
+  private request(x: number, z: number): void {
+    if (this.loader.capacity <= 0) return;
+    const r = this.viewRadius, want: [number, number, number][] = [];
+    for (let cz = Math.floor((z - r) / this.size); cz <= Math.floor((z + r) / this.size); cz++)
+      for (let cx = Math.floor((x - r) / this.size); cx <= Math.floor((x + r) / this.size); cx++) {
+        const k = key(cx, cz), d = this.distance(cx, cz, x, z);
+        if (d > r || !this.available.has(k) || this.live.has(k) || this.pending.has(k)) continue;
+        if ((this.failed.get(k) ?? 0) > performance.now()) continue;
+        want.push([d, cx, cz]);
+      }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, cx, cz] of want.slice(0, this.loader.capacity)) {
+      const k = key(cx, cz);
+      this.pending.add(k);
+      this.loader.request(cx, cz).then(
+        (c) => { this.ready.push(c); },
+        (e) => {
+          console.warn('Chunk failed, will retry', e);
+          this.pending.delete(k);
+          this.failed.set(k, performance.now() + 3000);
+        });
+    }
+  }
+
+  private attach(data: BuiltChunk): void {
+    const k = key(data.cx, data.cz);
+    this.pending.delete(k);
+    const view = new ChunkView(data, this.shared);
+    this.scene.add(view.group);
+    this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size) });
+  }
+
+  private chunkAt(x: number, z: number): LiveChunk | undefined {
+    return this.live.get(key(Math.floor(x / this.size), Math.floor(z / this.size)));
+  }
+
+  /** True when the ground under and next to a point can carry a car. */
+  isSolid(x: number, z: number): boolean {
+    return [-20, 20].every((dx) => [-20, 20].every((dz) => {
+      const k = key(Math.floor((x + dx) / this.size), Math.floor((z + dz) / this.size));
+      return !this.available.has(k) || !!this.live.get(k)?.collider;
+    }));
+  }
+
+  /** False past the edge of the built map. */
+  exists(x: number, z: number): boolean {
+    return this.available.has(key(Math.floor(x / this.size), Math.floor(z / this.size)));
+  }
+
+  height(x: number, z: number): number {
+    const c = this.chunkAt(x, z);
+    if (!c) return 0;
+    const cell = this.manifest.terrainCell, w = this.size / cell + 3, h = c.data.heights;
+    const u = (x - c.data.cx * this.size) / cell + 1, v = (z - c.data.cz * this.size) / cell + 1;
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * w + i;
+    return (h[o] * (1 - a) + h[o + 1] * a) * (1 - b) + (h[o + w] * (1 - a) + h[o + w + 1] * a) * b;
+  }
+
+  /** `y` tells a bridge deck from the ground below it. */
+  surfaceAt = (x: number, y: number, z: number): Surface => {
+    const c = this.chunkAt(x, z);
+    if (!c) return SURFACES.loose;
+    if (y > this.height(x, z) + 0.6) return SURFACES.asphalt;
+    return c.surface.at(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z);
+  };
+
+  /** Name of the street under a point, or '' when off any named street. */
+  streetAt(x: number, z: number): string {
+    const c = this.chunkAt(x, z);
+    if (!c) return '';
+    const { xy, start, name, width } = c.data.ways;
+    const px = x - c.data.cx * this.size, pz = z - c.data.cz * this.size;
+    let best = 6, found = 0;
+    for (let w = 0; w < name.length; w++) {
+      if (!name[w]) continue;
+      for (let i = start[w] + 1; i < start[w + 1]; i++) {
+        const ax = xy[i * 2 - 2], az = xy[i * 2 - 1], dx = xy[i * 2] - ax, dz = xy[i * 2 + 1] - az;
+        const t = Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
+        const d = Math.hypot(px - ax - t * dx, pz - az - t * dz) - width[w] / 2;
+        if (d < best) {
+          best = d;
+          found = name[w];
+        }
+      }
+    }
+    return this.manifest.names[found];
+  }
+
+  private polesNear = (x: number, z: number, r: number): [number, number, number, number][] => {
+    const out: [number, number, number, number][] = [];
+    for (const c of this.live.values()) {
+      if (this.distance(c.data.cx, c.data.cz, x, z) > r) continue;
+      const ox = c.data.cx * this.size, oz = c.data.cz * this.size, p = c.data.props;
+      this.manifest.propKinds.forEach((kind, k) => {
+        const radius = this.shared.props[kind]?.radius ?? 0;
+        if (!radius) return;
+        for (let i = c.data.propStart[k]; i < c.data.propStart[k + 1]; i++) {
+          const wx = p[i * 4] + ox, wz = p[i * 4 + 2] + oz;
+          if (Math.abs(wx - x) < r && Math.abs(wz - z) < r) out.push([wx, p[i * 4 + 1], wz, radius]);
+        }
+      });
+    }
+    return out;
+  };
+}

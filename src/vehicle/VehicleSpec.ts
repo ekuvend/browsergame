@@ -1,0 +1,58 @@
+/** All that makes one car differ from another. New car = new spec file. */
+export interface VehicleSpec {
+  id: string;
+  name: string;
+  /** kg */
+  mass: number;
+  body: { length: number; width: number; height: number };
+  /** Centre of mass height over ground at rest, m. */
+  comHeight: number;
+  /** Front axle ahead of / rear axle behind the centre of mass, m. */
+  axleFront: number;
+  axleRear: number;
+  track: number;
+  wheel: { radius: number; width: number; inertia: number };
+  suspension: {
+    /** Body bounce frequency, Hz, and damping ratio. */
+    frequency: number;
+    damping: number;
+    travel: number;
+    /** N per metre of left/right difference. */
+    antiRollFront: number;
+    antiRollRear: number;
+  };
+  engine: {
+    /** [rpm, Nm] points. */
+    torque: [number, number][];
+    idle: number;
+    redline: number;
+    inertia: number;
+    /** Drag torque at redline with closed throttle, Nm. */
+    braking: number;
+  };
+  /** Forward ratios, first to last. */
+  gears: number[];
+  reverse: number;
+  final: number;
+  shiftTime: number;
+  /** Share of drive torque sent to the front axle: 0 RWD, 1 FWD. */
+  frontDrive: number;
+  /** Limited slip: Nm of locking per rad/s of wheel difference, and its cap. */
+  lsd: { rate: number; max: number };
+  brakes: { torque: number; frontBias: number; handbrake: number };
+  steering: {
+    maxAngle: number;
+    /** rad/s toward the target */
+    speed: number;
+    /** 0..1 self-steer into a slide, like caster on a real rack. */
+    selfAlign: number;
+  };
+  /** A trained right foot for on/off keys: eases the gas once driven wheels
+   *  spin this much faster than the ground, m/s. 0 = off. */
+  spinAssist: number;
+  /** Calms the car's rotation once it slides past ~15°, 1/s. 0 = off. */
+  yawAssist: number;
+  tyres: { grip: number; frontGrip: number };
+  drag: number;
+  paint: number;
+}
