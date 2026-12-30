@@ -22,10 +22,11 @@ class Terrain:
         h = dem.sample(flat[:, 0], flat[:, 1])
 
         edge = None
+        lips = {n for w in ways if w.deck for n in (w.nodes[0], w.nodes[-1])}  # where bridges begin
         for cut in (False, True):  # cuts last: they win over what is above
             sel = [w for w in ways if not w.deck and w.cut == cut]
             if sel:
-                h, edge = self._press(flat, h, sel, edge if cut else None)
+                h, edge = self._press(flat, h, sel, edge if cut else None, lips)
 
         self._under_decks(flat, h, [w for w in ways if w.deck])
 
@@ -56,7 +57,7 @@ class Terrain:
                 h[near] = np.where((v > z) & (v < z + 2.0), z, v)
 
     @staticmethod
-    def _press(flat, h, ways, upper):
+    def _press(flat, h, ways, upper, lips):
         """`upper`: distance to the kerb of the roads pressed before. A cut
         only takes ground that is nearer to it than to those roads."""
         sharp = upper is not None
@@ -66,7 +67,12 @@ class Terrain:
             t = np.linspace(0, s[-1], max(2, int(s[-1] / 2) + 1))
             P.append(np.column_stack([np.interp(t, s, w.xy[:, 0]), np.interp(t, s, w.xy[:, 1])]))
             Z.append(np.interp(t, s, w.z))
-            W.append(np.full(len(t), w.width / 2))
+            half = np.full(len(t), w.width / 2)
+            # No round cap past a bridge head: it would fill the road below.
+            for node, away in ((w.nodes[0], t), (w.nodes[-1], s[-1] - t)):
+                if node in lips:
+                    half = np.minimum(half, np.maximum(away, 1.0))
+            W.append(half)
         P, Z, W = np.concatenate(P), np.concatenate(Z), np.concatenate(W)
         shoulder, fade = (1.5, 1.5) if sharp else (FLAT, FADE)
         d, i = cKDTree(P).query(flat, k=16, distance_upper_bound=W.max() + shoulder + fade, workers=-1)

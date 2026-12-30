@@ -99,9 +99,9 @@ function head(x: number, y: number, z: number, lamps: (keyof typeof LAMP)[], boa
   if (board) out.push(metal(new THREE.BoxGeometry(0.62, h + 0.32, 0.02).translate(x, y + h / 2, z - 0.09), 0x0f1011));
   lamps.forEach((id, i) => {
     const cy = y + h - 0.03 - step * (i + 0.5);
-    out.push(lampId(paint(new THREE.CircleGeometry(0.1, 14).translate(x, cy, z + 0.083), 0x202020), LAMP[id]));
+    out.push(lampId(paint(new THREE.CircleGeometry(0.1, 10).translate(x, cy, z + 0.083), 0x202020), LAMP[id]));
     // Visor: the upper half of a short tube, with snow on it.
-    out.push(metal(new THREE.CylinderGeometry(0.118, 0.118, 0.17, 10, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, cy, z + 0.16), 0x141618));
+    out.push(metal(new THREE.CylinderGeometry(0.118, 0.118, 0.17, 6, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, cy, z + 0.16), 0x141618));
   });
   out.push(metal(new THREE.BoxGeometry(0.33, 0.05, 0.2).translate(x, y + h + 0.02, z), 0xe6ecf4));
   return out;
@@ -191,8 +191,8 @@ export function createPropAssets(clock: { value: number }): Record<string, PropA
     conifer: { geometry: conifer, material: painted, radius: 0.24, range: 1200, castShadow: true, sized: true },
     lamp: { geometry: lamp, material: lampMat, radius: 0.11, range: 420, castShadow: true },
     lamp_low: { geometry: low, material: lampMat, radius: 0.08, range: 300, castShadow: true },
-    signal: { ...sign, geometry: signal, radius: 0.08, castShadow: true },
-    signal_arm: { ...sign, geometry: arm, radius: 0.12, castShadow: true },
+    signal: { ...sign, geometry: signal, radius: 0.08, castShadow: false },
+    signal_arm: { ...sign, geometry: arm, radius: 0.12, castShadow: false },
     signal_walk: { ...sign, geometry: walk, radius: 0.07, range: 180, castShadow: false },
     bus_stop: { geometry: stop, material: painted, radius: 0.06, range: 220, castShadow: false },
   };

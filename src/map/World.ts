@@ -65,7 +65,7 @@ export class World implements System, SnowGround {
       uFade: { value: new THREE.Vector2(detail.reach * 0.7, detail.reach) },
     };
     this.shared = {
-      manifest, detail, ground: this.ground, props: createPropAssets(this.clock),
+      manifest, detail, ground: this.ground, richGround: quality.richGround, anisotropy: quality.anisotropy, props: createPropAssets(this.clock),
       materials: { ...createStructureMaterials(noise), paint: createPaintMaterial(noise) },
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };

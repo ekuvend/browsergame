@@ -92,7 +92,7 @@ const FACADE = /* glsl */ `
     vec3 lamp = mix(vec3(1.0, 0.60, 0.26), vec3(1.0, 0.82, 0.56), dice);
     float far = 1.0 - crisp;
     gGlow = bars * mix(lit, 0.2, far * 0.5) * lamp * (shop ? 0.9 : 0.62) * (0.85 + 0.2 * rough_.r);
-    if (shop) gGlow += bars * lamp * 0.12;
+    if (shop) gGlow += bars * lamp * 0.05 * smoothstep(-size.y, size.y, at.y);
     // Snow on the sill
     float ledge = band(at.y, -size.y - 0.11, -size.y - 0.03, px) * (1.0 - smoothstep(size.x + 0.10, size.x + 0.10 + px, a.x)) * open;
     if (!office) col = mix(col, vec3(0.78, 0.83, 0.90), ledge * 0.9 * crisp);
@@ -127,9 +127,9 @@ const FACADE = /* glsl */ `
     float slow = texture2D(uNoise, vPlan / 61.0).r, grain = texture2D(uNoise, vPlan / 0.71).g;
     vec3 tar = vec3(0.095, 0.096, 0.10) * (0.85 + 0.35 * slow) * (1.0 + (grain - 0.5) * 0.6 * crisp);
     float lane = abs(fract((abs(u) + 0.2) / 3.5) - 0.5) * 3.5, wheel = 1.0 - smoothstep(0.2, 0.5, abs(lane - 0.76));
-    float slush = clamp(smoothstep(0.35, 0.7, t.r * 0.6 + slow * 0.5) - wheel * 0.7, 0.0, 1.0);
-    slush = max(slush * 0.8, smoothstep(len - 1.5, len - 0.7, abs(u) + (t.a - 0.5) * 0.6));
-    col = mix(tar * mix(1.5, 0.7, wheel), vec3(0.44, 0.455, 0.48) * (0.8 + 0.4 * t.a), slush);
+    float slush = clamp(smoothstep(0.35, 0.7, t.r * 0.6 + slow * 0.5) - wheel * 0.4, 0.0, 1.0);
+    slush = max(slush * 0.55, smoothstep(len - 1.5, len - 0.7, abs(u) + (t.a - 0.5) * 0.6));
+    col = mix(tar * mix(1.3, 0.8, wheel), vec3(0.30, 0.305, 0.32) * (0.8 + 0.4 * t.a), slush);
   }`;
 
 function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Texture, fence: boolean): void {

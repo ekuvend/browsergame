@@ -58,7 +58,7 @@ export class GroundDetail {
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', position);
       g.setIndex(index);
-      g.setAttribute('tile', new THREE.InstancedBufferAttribute(new Float32Array(tiles.length * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('tile', new THREE.InstancedBufferAttribute(new Float32Array(tiles.length * 4), 4).setUsage(THREE.DynamicDrawUsage));
       g.instanceCount = 0;
       g.boundingSphere = sphere;
       const mesh = new THREE.Mesh(g, material);
@@ -91,12 +91,12 @@ export class GroundDetail {
       const at = mesh.geometry.getAttribute('tile') as THREE.InstancedBufferAttribute;
       let i = 0;
       this.state.forEach((s, k) => {
-        if (s === l + 1) at.setXYZ(i++, (k % n) * TILE, Math.floor(k / n) * TILE, TILE);
+        if (s === l + 1) at.setXYZW(i++, (k % n) * TILE, Math.floor(k / n) * TILE, TILE, TILE / this.grids.levels[l][1]);
       });
       mesh.geometry.instanceCount = i;
       mesh.visible = i > 0;
       at.clearUpdateRanges();
-      at.addUpdateRange(0, Math.max(i, 1) * 3);
+      at.addUpdateRange(0, Math.max(i, 1) * 4);
       at.needsUpdate = true;
     });
     return this.state;

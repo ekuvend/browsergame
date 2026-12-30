@@ -28,7 +28,7 @@ Z_SCALE = 50   # height unit 2 cm
 Z_BASE = -20.0
 
 CREDIT = {
-    "landboard": "Elevation data 2026: Republic of Estonia Land and Spatial Development Board",
+    "landboard": "Elevation, 3D buildings, road widths and markings (topographic data, orthophoto) 2026: Republic of Estonia Land and Spatial Development Board",
     "copernicus": "Elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and "
                   "Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved",
 }
@@ -285,9 +285,7 @@ def main(name):
         "markKinds": KINDS, "arrowShapes": arrow_table(),
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],
         "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation, "lod2": region.lod2},
-        "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation],
-                        *(["Building 3D model data 2026: Republic of Estonia Land and Spatial Development Board"] if region.lod2 else []),
-                        *(["Road widths and markings measured from topographic data and orthophoto 2026: Republic of Estonia Land and Spatial Development Board"] if region.elevation == "landboard" else [])],
+        "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation]],
         "names": [""] + list(names),
         "chunks": chunks,
     }

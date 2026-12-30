@@ -60,6 +60,8 @@ export interface ViewShared {
   topology: TerrainTopology;
   detail: DetailGrids;
   ground: GroundShared;
+  richGround: boolean;
+  anisotropy: number;
   materials: { solid: THREE.Material; fence: THREE.Material; paint: THREE.Material };
   props: Record<string, PropAsset>;
 }
@@ -154,8 +156,8 @@ export class ChunkView {
     const m = shared.manifest;
     this.group.position.set(chunk.cx * m.chunkSize, 0, chunk.cz * m.chunkSize);
 
-    this.mask = fieldTexture(chunk.mask, chunk.maskSize, 4);
-    this.relief = fieldTexture(chunk.relief, chunk.maskSize, 2);
+    this.mask = fieldTexture(chunk.mask, chunk.maskSize, shared.anisotropy);
+    this.relief = fieldTexture(chunk.relief, chunk.maskSize, 1);
     // The pixels live on in SurfaceSampler; the texture object can forget them.
     this.terrain = new THREE.Mesh(terrainGeometry(chunk, shared), this.material(false));
     this.terrain.receiveShadow = true;
@@ -200,7 +202,7 @@ export class ChunkView {
 
   private material(raised: boolean): THREE.MeshStandardMaterial {
     return createGroundMaterial({ mask: this.mask, relief: this.relief, grid: this.grid ?? this.mask },
-      this.shared.ground, this.chunk.maskSize, this.shared.manifest.chunkSize, raised);
+      this.shared.ground, this.chunk.maskSize, this.shared.manifest.chunkSize, raised, this.shared.richGround);
   }
 
   /** Picks the finely drawn tiles around the car (chunk-local x, z). */

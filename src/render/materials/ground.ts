@@ -38,9 +38,9 @@ const RELIEF_GLSL = /* glsl */ `
  *  Kerbs come from distance fields, so they stay sharp at any zoom.
  *  `raised` is for the fine tiles near the car, which also move the vertices. */
 export function createGroundMaterial(t: GroundTextures, shared: GroundShared, maskSize: number, chunkSize: number,
-                                     raised: boolean): THREE.MeshStandardMaterial {
+                                     raised: boolean, rich: boolean): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  mat.customProgramCacheKey = () => (raised ? 'ground-raised' : 'ground');
+  mat.customProgramCacheKey = () => `ground-${raised}-${rich}`;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, {
       uMask: { value: t.mask }, uRelief: { value: t.relief }, uGrid: { value: t.grid },
@@ -49,7 +49,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec2 vLocal; varying vec2 vGround;
-        ${raised ? `attribute vec3 tile; uniform highp sampler2D uGrid; ${RELIEF_GLSL}
+        ${raised ? `attribute vec4 tile; uniform highp sampler2D uGrid; ${RELIEF_GLSL}
         vec3 gGrid;
         /** Same two triangles per cell as the coarse mesh and the physics. */
         vec3 gridAt(vec2 p) {
@@ -68,7 +68,10 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         vec2 tuv = (tp * uMaskScale.x + 0.5) * uMaskScale.y;
         vec4 tm = textureLod(uMask, tuv, 0.0), tq = textureLod(uRelief, tuv, 0.0);
         float troad = roadOf(tm);
-        vec2 up = shapeOf(troad, tq), moved = snowChange(vGround);
+        vec2 up = shapeOf(troad, tq);
+        // Average over the grid spacing, or a coarse grid makes teeth of the crest.
+        up.y = 0.5 * up.y + 0.25 * (shapeOf(troad - tile.w * 1.2, tq).y + shapeOf(troad + tile.w * 1.2, tq).y);
+        vec2 moved = snowChange(vGround);
         float loose = ${f(LOOSE_DEPTH)} * smoothstep(0.3, 1.2, -troad)
           * (1.0 - smoothstep(-0.3, 0.1, (tm.g * 255.0 - 128.0) / ${SDF_SCALE.toFixed(1)})) * step(tm.a, 0.588);
         float away = distance(vGround, uSnowAt.xy);
@@ -97,9 +100,9 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         vec2 shape = shapeOf(road, q), moved = snowChange(vGround);
         float px = fwidth(vGround.x) + fwidth(vGround.y);
         float fine = 1.0 - smoothstep(0.15, 1.2, px);
-        vec4 t0 = texture2D(uNoise, vGround / 61.0), t1 = texture2D(uNoise, vGround / 9.3), t2 = texture2D(uNoise, vGround / 2.3);
-        float stones = fine > 0.0 ? textureGrad(uNoise, vGround / 0.71, dFdx(vGround) / 0.71, dFdy(vGround) / 0.71).g : 0.5;
-        float n1 = iceNoise(vGround);
+        vec4 t0 = texture2D(uNoise, vGround / 61.0), t1 = texture2D(uNoise, vGround / 9.3), t2 = ${rich ? 'texture2D(uNoise, vGround / 2.3)' : 't1'};
+        float stones = ${rich ? 'fine > 0.0 ? textureGrad(uNoise, vGround / 0.71, dFdx(vGround) / 0.71, dFdy(vGround) / 0.71).g : 0.5' : 'grain'};
+        float n1 = road > -0.2 && salt < 0.99 ? iceNoise(vGround) : 0.0;
         float slow = t0.r, mid = t1.r, lump = t1.a, grain = t2.g;
         float gone = clamp(moved.x * 9.0, 0.0, 1.0);          // driven over
         float snowUp = max(shape.y - moved.x, 0.0) + moved.y;  // what is left of a bank
@@ -137,7 +140,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float inLane = 1.0 - smoothstep(1.9, 2.4, lane);
         vec3 tar = vec3(0.092, 0.093, 0.097) * (0.80 + 0.42 * slow) * (1.0 + (stones - 0.5) * 0.75 * fine);
         float crack = t0.b * step(0.48, t1.a) * fine;
-        float patch_ = smoothstep(0.80, 0.82, textureLod(uNoise, floor(vGround / vec2(3.1, 5.3)) / 37.0, 0.0).r);
+        float patch_ = ${rich ? 'smoothstep(0.80, 0.82, textureLod(uNoise, floor(vGround / vec2(3.1, 5.3)) / 37.0, 0.0).r)' : '0.0'};
         tar *= 1.0 - 0.28 * patch_ * step(0.35, slow);
         tar = mix(tar, vec3(0.018), crack * 0.75);
 
@@ -185,15 +188,15 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         bankCol = mix(bankCol, vec3(0.70, 0.74, 0.80), gone * 0.5);
         col = mix(col, bankCol, bank);
         gRough = mix(gRough, 0.94, bank);
-        gBump = mix(gBump, lump * 0.10 + t2.a * 0.03 + grain * 0.006, bank);
+        gBump = mix(gBump, mid * 0.10 + lump * 0.02 + t2.a * 0.02 + grain * 0.005, bank);
 
         // Lake ice with wind-blown snow
-        float bare = smoothstep(0.35, 0.6, iceNoise(vGround * 0.31 + 9.0) * 0.6 + mid * 0.4);
-        vec3 lakeCol = mix(vec3(0.72, 0.78, 0.85), vec3(0.34, 0.47, 0.56), bare);
-        lakeCol = mix(lakeCol, vec3(0.62, 0.72, 0.78), t0.b * bare * 0.5);
-        float l = step(0.5, lake);
-        col = mix(col, lakeCol, l);
-        gRough = mix(gRough, mix(0.8, 0.16, bare), l);
+        if (lake > 0.5) {
+          float bare = smoothstep(0.35, 0.6, iceNoise(vGround * 0.31 + 9.0) * 0.6 + mid * 0.4);
+          col = mix(vec3(0.72, 0.78, 0.85), vec3(0.34, 0.47, 0.56), bare);
+          col = mix(col, vec3(0.62, 0.72, 0.78), t0.b * bare * 0.5);
+          gRough = mix(0.8, 0.16, bare);
+        }
 
         // Rails: sleepers and ballast off the street, bare steel everywhere
         float bed = (1.0 - smoothstep(1.3, 2.0, rail)) * (1.0 - r);

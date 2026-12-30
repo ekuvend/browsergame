@@ -15,7 +15,7 @@ export const texelSize = (size: number, chunk: number): number => chunk / (size 
 type Pts = ArrayLike<number>;
 
 /** Lowers `d2` to the squared distance to segment ab, inside `reach`. */
-export function splat(d2: Float32Array, n: number, s: number, ax: number, az: number, bx: number, bz: number, reach: number) {
+function splat(d2: Float32Array, n: number, s: number, ax: number, az: number, bx: number, bz: number, reach: number) {
   const x0 = Math.max(0, Math.ceil((Math.min(ax, bx) - reach) / s + 0.5));
   const x1 = Math.min(n - 1, Math.floor((Math.max(ax, bx) + reach) / s + 0.5));
   const z0 = Math.max(0, Math.ceil((Math.min(az, bz) - reach) / s + 0.5));
@@ -69,7 +69,7 @@ export function polygonField(raw: RawChunk, name: string, n: number, s: number):
   return field;
 }
 
-export function lineField(raw: RawChunk, name: string, n: number, s: number, reach: number): Float32Array | null {
+function lineField(raw: RawChunk, name: string, n: number, s: number, reach: number): Float32Array | null {
   const xy = raw.get(`${name}_xy`) as Pts;
   if (!xy.length) return null;
   const d2 = new Float32Array(n * n).fill(reach * reach);
