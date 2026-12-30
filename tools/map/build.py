@@ -72,8 +72,9 @@ def main(name):
     i, j = bt.query(road, predicate="intersects")
     inside = shapely.area(shapely.intersection(shapely.intersection(road[i], np.array(own)[i]), walls[j])).sum()
     log(f"  audit: road {cut.sum() / 1e6:.2f} km2, {inside / cut.sum():.2%} of it under building walls")
-    props = pr.load_props(data["land"], data["infrastructure"], road, water, region.bounds())
-    barriers = pr.load_barriers(data["infrastructure"], road, paths)
+    props = pr.load_props(data["land"], data["infrastructure"], road, rd.deck_bands(ways), water, region.bounds())
+    barriers = pr.load_barriers(data["infrastructure"], road,
+                                rd.deck_bands(ways, terrain.sample, 3.0), paths)
     log(f"props {len(props)}, barriers {len(barriers)}")
 
     layers = {"road": road, "pave": pave,

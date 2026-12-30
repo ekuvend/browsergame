@@ -4,7 +4,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## In Progress
 
-- Fix what the visual inspection of six city sectors finds
+- Nothing right now
 
 ## Planned (next)
 
@@ -25,6 +25,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Visual inspection of about 100 spots in six city sectors, findings checked and fixed
 - [x] Research: maps, data, licences, engines, physics
 - [x] Map pipeline and first region (495 chunks, 5.3 MB)
 - [x] Chunk streaming in workers; no missing ground at 144 km/h
@@ -39,9 +40,11 @@ A task moves to Completed only after a test or a look at the running game.
 
 - Heights are a cleaned 30 m surface model: cliffs are slopes, small hills are soft
 - Most road widths are class defaults
-- 11 rough spots at the Ülemiste and Peterburi tee ramps (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- 9 rough steps, mostly at the Ülemiste and Tartu mnt ramps (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
 - Tunnels are open cuts
 - Footbridges are missing
+- Bridge decks look like bare asphalt between snowy roads
+- About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
 - Trams, rails and crossings are drawn but have no function
 
 ## Research

@@ -373,3 +373,16 @@ def _lap(w, end, at):
     s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
     t = np.append(s[(s > 0.5) & (s < LAP)], min(LAP, s[-1]))
     return np.column_stack([np.interp(t, s, xy[:, 0]), np.interp(t, s, xy[:, 1])]), np.interp(t, s, z)
+
+
+def deck_bands(ways, ground=None, gap=None):
+    """Deck footprints. With `ground`, only pieces less than `gap` above it."""
+    out = []
+    for w in ways:
+        if not w.deck:
+            continue
+        low = np.ones(len(w.z), bool) if ground is None else w.z - ground(*w.xy.T) < gap
+        for k in range(len(w.z) - 1):
+            if low[k] or low[k + 1]:
+                out.append(shapely.buffer(shapely.linestrings(w.xy[k:k + 2]), w.width / 2 + 0.6, cap_style="flat"))
+    return np.array(out)

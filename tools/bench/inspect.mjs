@@ -25,11 +25,10 @@ await page.evaluate(() => {
   g.input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   g.device = { read: (o) => Object.assign(o, g.input) };
   g.log = { impact: 0, respawns: 0, air: 0, steps: 0 };
-  g.events.on('impact', ({ speed }) => (g.log.impact = Math.max(g.log.impact, speed)));
   const recover = g.recover.bind(g);
   g.recover = () => { g.log.respawns++; recover(); };
   const after = g.vehicle.afterStep.bind(g.vehicle);
-  g.vehicle.afterStep = () => { after(); g.log.steps++; if (g.vehicle.grounded < 2) g.log.air++; };
+  g.vehicle.afterStep = () => { after(); g.log.steps++; g.log.impact = Math.max(g.log.impact, g.vehicle.impact); if (g.vehicle.grounded < 2) g.log.air++; };
   g.chaseUpdate = g.chase.update.bind(g.chase);
 });
 

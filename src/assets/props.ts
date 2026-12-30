@@ -43,13 +43,16 @@ function bareTreeTexture(): THREE.Texture {
       g.beginPath(); g.moveTo(x, y - w * 0.4); g.lineTo(x1, y1 - w * 0.4); g.stroke();
     }
     if (len < 14) return;
+    // Branches near the ground bend up, high ones may hang.
+    if (y1 > s - 175 && a > 0) return;
     const kids = w > 8 ? 3 : 2 + (rnd() > 0.8 ? 1 : 0);
     for (let i = 0; i < kids; i++) {
       const spread = (i - (kids - 1) / 2) * 0.62 + (rnd() - 0.5) * 0.4;
-      branch(x1, y1, a + spread, len * (0.7 + rnd() * 0.16), w * 0.62);
+      branch(x1, y1, a + spread, (w > 14 ? 82 : len) * (0.7 + rnd() * 0.16), w * 0.62);
     }
   };
-  branch(s / 2, s, -Math.PI / 2, 92, 15);
+  // Town trees are pruned: no branch below 3 m, so cars pass under them.
+  branch(s / 2, s, -Math.PI / 2, 150, 15);
   // Transparent texels are black; give them bark colour so mipmaps do not darken.
   const img = g.getImageData(0, 0, s, s), px = img.data;
   for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 8) px.set([120, 112, 110, 0], i);

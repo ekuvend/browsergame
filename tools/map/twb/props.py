@@ -10,6 +10,8 @@ BARRIERS = {"fence": (1.6, 0.06), "wall": (1.8, 0.3), "retaining_wall": (1.0, 0.
             "city_wall": (8.0, 1.8), "guard_rail": (0.75, 0.15), "hedge": (1.2, 0.7)}
 BARRIER_KINDS = list(BARRIERS)
 WOOD_SPACING = 7.0
+WOOD_MARGIN = 2.5   # planted woods keep this far from a road edge
+CONIFER_R = 2.1     # widest branches of the model, metres
 
 
 def _touches(points, areas):
@@ -18,7 +20,7 @@ def _touches(points, areas):
     return hit
 
 
-def load_props(land, infra, road, water, bounds):
+def load_props(land, infra, road, decks, water, bounds):
     """(x, y, kind, scale). Real points first, then trees to fill mapped woods."""
     rng = np.random.default_rng(1219)  # first written mention of Tallinn
     pts, kinds = [], []
@@ -40,6 +42,7 @@ def load_props(land, infra, road, water, bounds):
         if k and r.geom.geom_type == "Point":
             add((r.geom.x, r.geom.y), k)
 
+    mapped = len(pts)
     box = shapely.box(*bounds)
     for r in land.itertuples():
         if r.class_ in ("wood", "forest") and r.geom.geom_type.endswith("Polygon"):
@@ -57,13 +60,21 @@ def load_props(land, infra, road, water, bounds):
     P, K = np.array(pts), np.array(kinds)
     geoms = shapely.points(P)
     solid = np.isin(K, (0, 1, 2))
-    drop = solid & _touches(geoms, road)
+    drop = solid & (_touches(geoms, road) | _touches(geoms, decks))
     drop |= (K < 2) & _touches(geoms, np.array([g for g, _ in water]))
-    P, K = P[~drop], K[~drop]
-    return np.column_stack([P, K, rng.uniform(0.75, 1.25, len(P))])
+    gap = np.full(len(P), 99.0)
+    i, d = shapely.STRtree(road[~shapely.is_empty(road)]).query_nearest(
+        geoms, max_distance=6, return_distance=True, all_matches=False)
+    gap[i[0]] = d
+    drop |= (np.arange(len(P)) >= mapped) & (gap < WOOD_MARGIN)
+    scale = rng.uniform(0.75, 1.25, len(P))
+    # Real conifers stay where they are, but their skirts keep out of the lane.
+    skirt = K == 1
+    scale[skirt] = np.minimum(scale[skirt], np.maximum(gap[skirt] / CONIFER_R, 0.45))
+    return np.column_stack([P, K, scale])[~drop]
 
 
-def load_barriers(infra, road, paths):
+def load_barriers(infra, road, low_decks, paths):
     """[(kind, coords)] with gaps where roads and gates pass."""
     gates = [r.geom for r in infra.itertuples()
              if r.class_ in ("gate", "lift_gate") and r.geom.geom_type == "Point"]
@@ -73,12 +84,13 @@ def load_barriers(infra, road, paths):
     walk_tree = shapely.STRtree(walk)
     roads = road[~shapely.is_empty(road)]
     road_tree = shapely.STRtree(roads)
+    deck_tree = shapely.STRtree(low_decks)
     out = []
     for r in infra.itertuples():
         if r.class_ not in BARRIERS:
             continue
         g = r.geom.boundary if r.geom.geom_type.endswith("Polygon") else r.geom
-        for tree in (gap_tree, walk_tree, road_tree):
+        for tree in (gap_tree, walk_tree, road_tree, deck_tree):
             hit = tree.query(g, predicate="intersects")
             if len(hit):
                 g = g.difference(shapely.union_all(tree.geometries[hit]))

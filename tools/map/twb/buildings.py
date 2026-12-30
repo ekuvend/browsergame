@@ -119,9 +119,30 @@ def drop_phantoms(blds, ways):
     return keep, len(blds) - len(keep)
 
 
+def _unmapped_passages(blds, ways):
+    """Lanes that enter a house on one side and leave on the other.
+
+    The source often lacks the "tunnel" tag there. A lane that ends inside
+    is a garage door or a loading bay and stays closed.
+    """
+    lanes = [w for w in ways if w.cls != "rail" and not (w.covered or w.deck or w.cut)]
+    lines, geoms = np.array([w.line for w in lanes]), np.array([b["geom"] for b in blds])
+    i, j = shapely.STRtree(lines).query(geoms, predicate="intersects")
+    out = []
+    for g, k in zip(geoms[i], j):
+        core = g.buffer(-0.3)
+        if any(core.contains(p) for p in shapely.points(shapely.get_coordinates(lines[k])[[0, -1]])):
+            continue
+        for part in shapely.get_parts(shapely.intersection(lines[k], g)):
+            if part.geom_type == "LineString" and 0.5 < part.length < 45:
+                out.append(shapely.buffer(part, lanes[k].width / 2 + 0.4, cap_style="square"))
+    return out
+
+
 def open_passages(blds, ways):
     """Lift the part of a building that a mapped passage runs through."""
     zones = [shapely.buffer(w.line, w.width / 2 + 0.6, cap_style="square") for w in ways if w.covered]
+    zones += _unmapped_passages(blds, ways)
     if not zones:
         return blds
     tree = shapely.STRtree(zones)

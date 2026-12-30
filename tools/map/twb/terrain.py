@@ -27,6 +27,8 @@ class Terrain:
             if sel:
                 h, edge = self._press(flat, h, sel, edge if cut else None)
 
+        self._under_decks(flat, h, [w for w in ways if w.deck])
+
         pts = shapely.points(flat)
         self.levels = []
         for poly, sea in water:
@@ -37,6 +39,21 @@ class Terrain:
             h[inside] = SEA_BED if sea else level
         self.h = h.reshape(gx.shape)
         log(f"  terrain: {self.h.shape}, {self.h.min():.1f}..{self.h.max():.1f} m")
+
+    @staticmethod
+    def _under_decks(flat, h, decks):
+        """Keeps the ground just below decks that lie on it, so no snow pokes through."""
+        if not decks:
+            return
+        tree = cKDTree(flat)
+        for w in decks:
+            s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(w.xy, axis=0).T))])
+            # Stop short of both ends: there the ground has to meet the deck.
+            t = np.arange(min(4.0, s[-1] / 2), max(s[-1] - 4.0, s[-1] / 2) + 0.1, 1.5)
+            p = np.column_stack([np.interp(t, s, w.xy[:, 0]), np.interp(t, s, w.xy[:, 1])])
+            for z, near in zip(np.interp(t, s, w.z) - 0.12, tree.query_ball_point(p, w.width / 2 + 2.9)):
+                v = h[near]
+                h[near] = np.where((v > z) & (v < z + 2.0), z, v)
 
     @staticmethod
     def _press(flat, h, ways, upper):
