@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Other drivers: they keep lanes and distance, stop at red, give way, brake for you and for people, sound the horn, and crash if you ram them
+- People on foot: they walk the pavements, look before they cross, jump aside and get up again after a fall
+- Mirrors work: left, right and inside
+- Snow sticks to tyres and body. In a slide or in a bank it lands on the windscreen; wipers clear it (V)
+- Lumps of snow fly from the wheels. Dust, flakes and tyre tracks take the light of lamps and headlights
+- Brake lights redden the snow; nights are a little brighter, headlights less harsh
+- You hear other cars go by
+- Parked cars slide when hit
+- Your own car and figure models are read from `public/cars/source/`
+- Map files carry the height of each road and mark bridges
+- Fixed: tyre tracks glowed at night
 - New car: E36 saloon with cockpit, moving gauges and steering wheel, five gears, clutch, lights and plates. Own model, no download
 - Sound: straight-six made in an audio worklet, plus tyres, wind, snow, impacts and horn
 - Light: five times of day, ambient occlusion, reflections on wet road, bloom, headlights, street lamps, lit windows

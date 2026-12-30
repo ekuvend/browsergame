@@ -100,6 +100,10 @@ summaries, not from the pages: check the page before use.
 Chosen for now: own model by script. Badges are trade marks and stay off it. A CC BY model needs
 the maker's name in the credits from the first public day, not at the end.
 
+**Update.** The owner downloaded [1999 BMW M3 E36 Coupe](https://sketchfab.com/3d-models/1999-bmw-m3-e36-coupe-0300a10d893345f1bc25c3b457b139af)
+(CC BY-NC-SA 4.0) and a pack of 20 figures (CC BY 4.0). Licences read from the files. Both have
+hints of coming from other games, so they are used from a local folder and not shipped. See [CREDITS](CREDITS.md).
+
 ## Winter grip
 
 Search summaries give about 0.4 for winter tyres on packed snow

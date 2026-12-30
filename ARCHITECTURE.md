@@ -19,7 +19,8 @@ open geodata ──> tools/map (Python, offline) ──> public/world (chunks)
 | `src/camera`, `src/input`, `src/ui`, `src/debug` | what the names say |
 | `src/render` | light, sky, snowfall, materials, quality governor |
 | `src/audio` | engine synth in a worklet, tyre, wind and impact sound |
-| `src/fx` | tyre tracks, snow spray |
+| `src/traffic` | lane graph, drivers, people, their bodies and pictures; `Town.ts` ties them to the game |
+| `src/fx` | tyre tracks, snow dust, snow lumps |
 | `src/assets` | shared prop meshes |
 | `src/config` | quality levels, surfaces, start places |
 | `tools/map` | geodata to chunks |
@@ -100,6 +101,23 @@ Low draws straight to the screen, so its materials must not write alpha.
 Street lamps are one light texture around the car and headlights are maths in the
 shader (`NightLights.ts`), so thousands of lamps cost no light sources.
 
+**Traffic runs on the map's own ways.** `lanes.ts` (worker) ships ways and pavements with each
+chunk; `LaneGraph` joins them as chunks come and go. A `Route` is a smooth line through the
+next lanes and carries its lights and crossings. `Traffic` is plain maths without physics or
+Three.js, so tests run it for minutes in seconds. Only the ten nearest cars own a
+Rapier body; a hard hit hands the car over to physics.
+
+**People are the same idea.** `People` decides, `PeopleView` draws. Bones are worked out in the
+vertex shader from the place of each point on the body, so any figure that stands with
+spread arms can walk, and a crowd is a few instanced draws.
+
+**One picture for three mirrors.** `RearView` draws the street behind once, wide. Each mirror
+finds its part by true reflection from the driver's eye. The own flank and the frame of the
+rear window are maths. Quality sets size and how often it is redrawn.
+
+**Snow on the car is state, not a texture.** `Wear` holds amounts per wheel and panel;
+`Windscreen` is a grid of 128 x 64 cells that flakes, slush, lumps and the wiper blades change.
+
 **Things added by rule.** `room.ts` answers "is there space here?" from the finished ground.
 Tram masts, furniture and parked cars ask it, in that order. They are dealt from a hash of the
 place, so they are the same on each visit.
@@ -110,6 +128,7 @@ place, so they are the same on each visit.
 - Colliders exist only within 110 m of the car.
 - Trees and lamps are instanced. Near the car, 40 pooled cylinders give them collision.
 - Parked cars: three batches per body type (full, light with shadow, light), 24 pooled boxes for collision.
+- Traffic and people: counts in `config/quality.ts` (`life`), full detail only near the camera.
 - Fine ground tiles exist only near the car; `config/quality.ts` sets their reach.
 - `QualityGovernor` lowers resolution first, then view distance.
 - Six or fewer draw calls per chunk plus props. Measure with `npm run bench`.
