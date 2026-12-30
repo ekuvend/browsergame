@@ -1,0 +1,50 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { NightLights } from '../render/NightLights';
+
+/** One body type, close and far. Half sizes in metres. */
+export interface FleetCar { name: string; near: THREE.BufferGeometry; far: THREE.BufferGeometry; half: { x: number; y: number; z: number } }
+
+/** Colours Estonians buy: grey, white, black, then the rest. */
+export const PAINTS = [0x8d9196, 0x5c6065, 0xd9dcdd, 0x15171a, 0x2a2d31, 0xb7babd, 0x1b2c52, 0x6d1414, 0x24463c, 0x7a6a50, 0x3a5f86, 0x9a9c96].map((c) => new THREE.Color(c));
+
+export async function loadFleet(url: string): Promise<FleetCar[]> {
+  const scene = (await new GLTFLoader().loadAsync(url)).scene, out: FleetCar[] = [];
+  for (const o of scene.children) {
+    const [name, level] = o.name.split('_'), { geometry: g } = o as THREE.Mesh, size = o.userData as { L: number; W: number; H: number };
+    g.setAttribute('kind', g.getAttribute('color'));
+    g.deleteAttribute('color');
+    let car = out.find((c) => c.name === name);
+    if (!car) out.push((car = { name, near: g, far: g, half: { x: size.W / 2, y: size.H / 2, z: size.L / 2 } }));
+    car[level as 'near' | 'far'] = g;
+  }
+  return out;
+}
+
+/** One material for paint, glass, rubber and snow. The vertex alpha tells which.
+ *  Instances carry `dress`: snow (0 swept, 1 covered), dirt, lamps. */
+export function fleetMaterial(night: NightLights): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+  m.customProgramCacheKey = () => 'fleet';
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 kind; attribute vec3 dress; varying vec4 vKind; varying vec3 vDress; varying vec3 vCar; flat varying float vWhat;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vKind = kind; vDress = dress; vCar = position; vWhat = floor(kind.a * 255.0 + 0.5);
+        if (vWhat == 64.0 && dress.x < 0.5) transformed = vec3(0.0);`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vKind; varying vec3 vDress; varying vec3 vCar; flat varying float vWhat;')
+      .replace('#include <color_fragment>', `
+        vec3 own = vKind.rgb * vKind.rgb;
+        bool painted = vWhat > 250.0, glassy = vWhat > 100.0 && vWhat < 190.0, lampy = vWhat > 190.0 && vWhat < 193.5;
+        diffuseColor.rgb = painted ? own * vColor.rgb : own;
+        float low = (1.0 - smoothstep(0.2, 0.95, vCar.y)) * vDress.y;
+        if (vWhat != 64.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.155, 0.145) * (painted ? own.r : 0.4), (painted || vWhat < 5.0 ? 0.75 : 0.45) * low + 0.06 * vDress.y);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = painted ? mix(0.22, 0.8, low) : glassy ? 0.05 : lampy ? 0.12 : vWhat == 194.0 ? 0.35 : 0.9;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWhat == 194.0 ? 0.6 : 0.0;')
+      .replace('#include <emissivemap_fragment>', `
+        if (vDress.z > 0.0 && lampy) totalEmissiveRadiance += (vWhat == 193.0 ? vec3(1.6, 0.05, 0.03) : vec3(5.0, 4.4, 3.4)) * vDress.z;`);
+    night.patch(s);
+  };
+  return m;
+}

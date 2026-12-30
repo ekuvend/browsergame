@@ -4,6 +4,7 @@ import { addMeasured } from './measured';
 import { buildMarks, type MarkData } from './marks';
 import { buildMask } from './mask';
 import { ColliderBuilder, MeshBuilder, type MeshData } from './mesh';
+import { parkCars } from './parked';
 import { buildRelief } from './relief';
 import { addBarriers, addDecks } from './structures';
 
@@ -24,6 +25,8 @@ export interface BuiltChunk {
   /** x, y, z, scale, yaw per prop; grouped by kind through propStart. */
   props: Float32Array<ArrayBuffer>;
   propStart: number[];
+  /** Parked cars, see parked.ts. */
+  cars: Float32Array<ArrayBuffer>;
   /** Centre lines for street names and, later, traffic. */
   ways: { xy: Float32Array<ArrayBuffer>; start: Uint32Array<ArrayBuffer>; name: Uint16Array<ArrayBuffer>; width: Float32Array<ArrayBuffer> };
 }
@@ -74,11 +77,13 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addDecks(raw, m, solid, col);
   const { mask, fields } = buildMask(raw, m, maskSize);
   const relief = buildRelief(raw, m, maskSize, fields);
+  const props = buildProps(raw, m), collider = col.build();
+  const cars = parkCars(raw, m, { mask, relief: relief.data, size: maskSize, heights, walls: collider.vertices, props: props.props });
   return {
-    cx: raw.cx, cz: raw.cz, heights,
+    cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
-    solid: solid.build(), fence: fence.build(), collider: col.build(),
-    ...buildProps(raw, m), ways: buildWays(raw),
+    solid: solid.build(), fence: fence.build(), collider,
+    ...props, ways: buildWays(raw),
   };
 }
 
@@ -86,5 +91,5 @@ export function transferables(c: BuiltChunk): ArrayBuffer[] {
   const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.foot.buffer, d.index.buffer];
   return [c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
-    c.collider.indices.buffer, c.props.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer];
+    c.collider.indices.buffer, c.props.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer];
 }

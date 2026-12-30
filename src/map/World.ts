@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadFleet, type FleetCar } from '../assets/fleet';
 import { createPropAssets } from '../assets/props';
 import type { Quality } from '../config/quality';
 import { SURFACES, type Surface } from '../config/surfaces';
@@ -17,6 +18,7 @@ import type { BuiltChunk } from './build/chunk';
 import { ChunkLoader } from './ChunkLoader';
 import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
 import type { Manifest } from './format';
+import { ParkedCars } from './ParkedCars';
 import { SnowField } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 
@@ -50,11 +52,12 @@ export class World implements System, SnowGround {
   private available: Set<string>;
   private shared: ViewShared;
   private poles: PoleColliders;
+  private parked: ParkedCars;
   private focus = new THREE.Vector3();
   private size: number;
 
   private constructor(readonly manifest: Manifest, baseUrl: string, private scene: THREE.Scene,
-                      private physics: PhysicsWorld, quality: Quality) {
+                      private physics: PhysicsWorld, quality: Quality, fleet: FleetCar[]) {
     this.size = manifest.chunkSize;
     this.viewRadius = quality.viewRadius;
     this.available = new Set(manifest.chunks.map(([x, z]) => key(x, z)));
@@ -72,12 +75,13 @@ export class World implements System, SnowGround {
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
     this.poles = new PoleColliders(physics.world);
+    this.parked = new ParkedCars(fleet, this.night, scene, physics.world, quality.parked);
   }
 
   static async load(baseUrl: string, scene: THREE.Scene, physics: PhysicsWorld, quality: Quality): Promise<World> {
-    const res = await fetch(`${baseUrl}manifest.json`);
+    const [res, fleet] = await Promise.all([fetch(`${baseUrl}manifest.json`), loadFleet(`${baseUrl}../cars/fleet.glb`)]);
     if (!res.ok) throw new Error(`World manifest: ${res.status}`);
-    return new World(await res.json(), baseUrl, scene, physics, quality);
+    return new World(await res.json(), baseUrl, scene, physics, quality, fleet);
   }
 
   get stats() {
@@ -117,6 +121,7 @@ export class World implements System, SnowGround {
         c.collider?.dispose();
         this.live.delete(k);
         this.night.touch();
+        this.parked.touch();
         continue;
       }
       c.view.setDistance(d);
@@ -128,6 +133,7 @@ export class World implements System, SnowGround {
     }
     this.request(x, z);
     this.night.update(dt, x, z, this.lamps);
+    this.parked.update(x, z, this.lots());
     this.poles.update(x, z, this.polesNear);
   }
 
@@ -161,6 +167,7 @@ export class World implements System, SnowGround {
     const view = new ChunkView(data, this.shared);
     this.scene.add(view.group);
     this.night.touch();
+    this.parked.touch();
     this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 
@@ -226,6 +233,10 @@ export class World implements System, SnowGround {
       }
     }
     return this.manifest.names[found];
+  }
+
+  private *lots() {
+    for (const { data: d } of this.live.values()) yield { x: d.cx * this.size, z: d.cz * this.size, cars: d.cars };
   }
 
   private lamps = (each: (l: LampSpot) => void): void => {
