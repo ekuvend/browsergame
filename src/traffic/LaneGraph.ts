@@ -1,0 +1,130 @@
+import { LANE_STRIDE, type LaneData } from '../map/build/lanes';
+
+/** A traffic light at the kerb: where it stands, which way its drivers go, its phase. */
+export interface SignalSpot { x: number; z: number; goX: number; goZ: number; phase: number }
+
+/** One direction of one stretch of street. */
+export interface Link {
+  /** Points x, y, z in driving order. */
+  line: Float32Array;
+  length: number;
+  /** 0 = trunk .. 5 = residential. */
+  rank: number;
+  bridge: boolean;
+  /** Lane centres, metres to the right of the centre line; nearside first. */
+  lanes: number[];
+  from: Node;
+  to: Node;
+  /** The same street the other way, if allowed. */
+  back: Link | null;
+  /** Light at this distance along, if any. */
+  light: { at: number; phase: number } | null;
+  /** No way out except turning round. */
+  dead: boolean;
+}
+
+export interface Node { x: number; z: number; out: Link[]; into: Link[]; /** streets that meet here */ arms: number }
+
+const LANE = 3.1;
+/** Two cars must fit side by side. */
+const TWO_WAY = 4.5, ONE_WAY = 2.7;
+
+function lanesFor(lo: number, hi: number, oneway: boolean, forward: boolean): number[] {
+  const [a, b] = forward ? [lo, hi] : [-hi, -lo], from = oneway ? a : (a + b) / 2, n = Math.max(1, Math.floor((b - from) / LANE));
+  return Array.from({ length: n }, (_, k) => b - ((k + 0.5) * (b - from)) / n);
+}
+
+/** The streets of the loaded chunks, joined into one network. */
+export class LaneGraph {
+  links: Link[] = [];
+  /** Changes whenever the network does. */
+  version = 0;
+  private chunks = new Map<string, { x: number; z: number; lanes: LaneData; signals: SignalSpot[] }>();
+  private dirty = false;
+
+  add(key: string, x: number, z: number, lanes: LaneData, signals: SignalSpot[]): void {
+    this.chunks.set(key, { x, z, lanes, signals });
+    this.dirty = true;
+  }
+
+  remove(key: string): void {
+    this.dirty = this.chunks.delete(key) || this.dirty;
+  }
+
+  /** Joins the pieces again when chunks came or went. `open` tells whether the map goes on past a point. */
+  refresh(open: (x: number, z: number) => boolean): boolean {
+    if (!this.dirty) return false;
+    this.dirty = false;
+    this.version++;
+    const nodes = new Map<string, Node>(), links: Link[] = [];
+    const node = (x: number, z: number) => {
+      const k = `${Math.round(x * 16)},${Math.round(z * 16)}`;
+      let n = nodes.get(k);
+      if (!n) nodes.set(k, (n = { x, z, out: [], into: [], arms: 0 }));
+      return n;
+    };
+    for (const { x: ox, z: oz, lanes: d } of this.chunks.values())
+      for (let e = 0; e < d.start.length - 1; e++) {
+        const [rank, oneway, bridge, lo, hi] = d.info.subarray(e * LANE_STRIDE, (e + 1) * LANE_STRIDE), n = d.start[e + 1] - d.start[e];
+        if (n < 2) continue;
+        const line = d.points.slice(d.start[e] * 3, d.start[e + 1] * 3);
+        let length = 0;
+        for (let i = 0; i < n; i++) {
+          line[i * 3] += ox;
+          line[i * 3 + 2] += oz;
+          if (i) length += Math.hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 2] - line[i * 3 - 1]);
+        }
+        const a = node(line[0], line[2]), b = node(line[n * 3 - 3], line[n * 3 - 1]);
+        a.arms++;
+        b.arms++;
+        if (hi - lo < (oneway ? ONE_WAY : TWO_WAY) || length < 0.05 || a === b) continue;
+        const make = (l: Float32Array, from: Node, to: Node, forward: boolean): Link => {
+          const link: Link = { line: l, length, rank, bridge: bridge > 0, lanes: lanesFor(lo, hi, oneway > 0, forward), from, to, back: null, light: null, dead: false };
+          from.out.push(link);
+          to.into.push(link);
+          links.push(link);
+          return link;
+        };
+        const go = make(line, a, b, true);
+        if (oneway) continue;
+        const rev = new Float32Array(line.length);
+        for (let i = 0; i < n; i++) rev.set(line.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3);
+        go.back = make(rev, b, a, false);
+        go.back.back = go;
+      }
+    for (const { signals } of this.chunks.values()) for (const s of signals) this.place(s, links);
+
+    // Streets that lead nowhere are left to those who live there. Where the
+    // loaded map ends the street goes on, so that is no dead end.
+    for (let again = true; again; ) {
+      again = false;
+      for (const l of links) {
+        if (l.dead || l.to.out.some((o) => o !== l.back && !o.dead) || (l.to.out.every((o) => o === l.back) && l.to.arms < 2 && open(l.to.x, l.to.z))) continue;
+        l.dead = again = true;
+      }
+    }
+    this.links = links;
+    return true;
+  }
+
+  /** Hangs a light on the stretch it is meant for. */
+  private place(s: SignalSpot, links: Link[]): void {
+    let best: Link | null = null, cost = 15, at = 0;
+    for (const l of links) {
+      const p = l.line, n = p.length;
+      if (Math.min(Math.abs(p[0] - s.x), Math.abs(p[n - 3] - s.x)) > l.length + 16) continue;
+      let run = 0;
+      for (let i = 3; i < n; i += 3) {
+        const ax = p[i - 3], az = p[i - 1], dx = p[i] - ax, dz = p[i + 2] - az, len = Math.hypot(dx, dz);
+        if (len > 0.01 && (dx * s.goX + dz * s.goZ) / len > 0.75) {
+          const t = Math.min(1, Math.max(0, ((s.x - ax) * dx + (s.z - az) * dz) / (len * len)));
+          const d = Math.hypot(ax + dx * t - s.x, az + dz * t - s.z);
+          if (d < cost) [best, cost, at] = [l, d, run + t * len];
+        }
+        run += len;
+      }
+    }
+    // The line is painted a little before the pole.
+    if (best && (!best.light || best.light.at > at)) best.light = { at: Math.max(0, at - 2), phase: s.phase };
+  }
+}

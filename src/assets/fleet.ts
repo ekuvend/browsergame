@@ -22,7 +22,7 @@ export async function loadFleet(url: string): Promise<FleetCar[]> {
 }
 
 /** One material for paint, glass, rubber and snow. The vertex alpha tells which.
- *  Instances carry `dress`: snow (0 swept, 1 covered), dirt, lamps. */
+ *  Instances carry `dress`: snow (0 swept, 1 covered), dirt, lamps (0 off, 1 on, 2 braking). */
 export function fleetMaterial(night: NightLights): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.5 });
   m.customProgramCacheKey = () => 'fleet';
@@ -43,7 +43,7 @@ export function fleetMaterial(night: NightLights): THREE.MeshStandardMaterial {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = painted ? mix(0.22, 0.8, low) : glassy ? 0.05 : lampy ? 0.12 : vWhat == 194.0 ? 0.35 : 0.9;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWhat == 194.0 ? 0.6 : 0.0;')
       .replace('#include <emissivemap_fragment>', `
-        if (vDress.z > 0.0 && lampy) totalEmissiveRadiance += (vWhat == 193.0 ? vec3(1.6, 0.05, 0.03) : vec3(5.0, 4.4, 3.4)) * vDress.z;`);
+        if (vDress.z > 0.0 && lampy) totalEmissiveRadiance += (vWhat == 193.0 ? vec3(1.6, 0.05, 0.03) * (vDress.z > 1.5 ? 4.0 : 1.0) : vec3(5.0, 4.4, 3.4));`);
     night.patch(s);
   };
   return m;

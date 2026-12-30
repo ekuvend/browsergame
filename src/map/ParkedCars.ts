@@ -6,9 +6,12 @@ import type { NightLights } from '../render/NightLights';
 import { CAR_STRIDE } from './build/parked';
 
 /** Share of each body type on the street, in the order of the model file. */
-const MIX = [0.26, 0.54, 0.74, 0.93, 1];
+export const MIX = [0.26, 0.54, 0.74, 0.93, 1];
 const POOL = 24;
 const REACH = 30;
+
+/** One solid car. `cars` and `at` say which one it stands for. */
+interface Slot { body: RAPIER.RigidBody; shell: RAPIER.Collider; cars: Float32Array | null; at: number; ox: number; oz: number; high: number }
 
 interface Batch { mesh: THREE.InstancedMesh; dress: THREE.InstancedBufferAttribute; used: number }
 
@@ -16,13 +19,14 @@ interface Batch { mesh: THREE.InstancedMesh; dress: THREE.InstancedBufferAttribu
 const SHADOWS = 90;
 
 /** Draws every parked car in three batches per body type: full detail close by,
- *  a light copy further off, first with and then without a shadow. Colliders come from a small pool near the car. */
+ *  a light copy further off, first with and then without a shadow. Those near the player are solid
+ *  and slide when hit; where they end up is written back, so they stay there. */
 export class ParkedCars {
   private batches: { near: Batch; mid: Batch; far: Batch; car: FleetCar }[];
-  private pool: { body: RAPIER.RigidBody; shell: RAPIER.Collider }[] = [];
+  private pool: Slot[] = [];
   private at = new THREE.Vector2(Infinity, Infinity);
   private dirty = true;
-  private near: { d: number; x: number; y: number; z: number; q: THREE.Quaternion; car: FleetCar }[] = [];
+  private near: { d: number; x: number; y: number; z: number; q: THREE.Quaternion; car: FleetCar; cars: Float32Array; at: number; ox: number; oz: number }[] = [];
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -45,8 +49,23 @@ export class ParkedCars {
     };
     this.batches = fleet.map((car) => ({ car, near: batch(car.near, 48, true), mid: batch(car.far, 90, true), far: batch(car.far, 420, false) }));
     for (let i = 0; i < POOL; i++) {
-      const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -500, 0));
-      this.pool.push({ body, shell: world.createCollider(RAPIER.ColliderDesc.cuboid(0.8, 0.5, 2).setFriction(0.35).setRestitution(0.12).setCollisionGroups(SOLID_GROUPS), body) });
+      // Free to move, but asleep until something runs into it.
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, -500 - i * 9, 0).setGravityScale(0).setLinearDamping(0.35).setAngularDamping(0.8).setSleeping(true));
+      const shell = world.createCollider(RAPIER.ColliderDesc.cuboid(0.8, 0.5, 2).setMass(1300).setFriction(0.45).setRestitution(0.08).setCollisionGroups(SOLID_GROUPS), body);
+      this.pool.push({ body, shell, cars: null, at: 0, ox: 0, oz: 0, high: 0 });
+    }
+  }
+
+  /** Writes back where pushed cars have slid to. */
+  follow(): void {
+    for (const s of this.pool) {
+      if (!s.cars || s.body.isSleeping()) continue;
+      const t = s.body.translation(), r = s.body.rotation(), v = s.body.linvel();
+      if (Math.hypot(v.x, v.y, v.z) < 0.02) continue;
+      this.e.setFromQuaternion(this.q.set(r.x, r.y, r.z, r.w), 'YXZ');
+      this.p.set(0, -s.high, 0).applyQuaternion(this.q);
+      s.cars.set([t.x + this.p.x - s.ox, t.y + this.p.y, t.z + this.p.z - s.oz, -this.e.y, this.e.x, -this.e.z], s.at);
+      this.dirty = true;
     }
   }
 
@@ -73,7 +92,7 @@ export class ParkedCars {
         const other = (dice * 997) % 1, third = (dice * 7919) % 1;
         b.mesh.setColorAt(b.used, PAINTS[Math.floor(other * PAINTS.length)]);
         b.dress.setXYZ(b.used++, third < 0.72 ? 1 : 0, 0.35 + 0.65 * other, 0);
-        if (d < REACH) this.near.push({ d, x: wx, y: cy, z: wz, q: this.q.clone(), car: set.car });
+        if (d < REACH) this.near.push({ d, x: wx, y: cy, z: wz, q: this.q.clone(), car: set.car, cars: c.cars, at: i, ox: c.x, oz: c.z });
       }
     for (const { near, mid, far } of this.batches)
       for (const b of [near, mid, far]) {
@@ -83,14 +102,38 @@ export class ParkedCars {
         b.mesh.instanceColor!.needsUpdate = true;
       }
     this.near.sort((a, b) => a.d - b.d);
-    this.pool.forEach(({ body, shell }, i) => {
-      const c = this.near[i];
-      if (!c) return body.setTranslation({ x: 0, y: -500, z: 0 }, false);
-      const lift = 0.2, h = c.car.half.y - lift / 2;
-      shell.setHalfExtents({ x: c.car.half.x, y: h, z: c.car.half.z });
-      body.setTranslation({ x: c.x, y: c.y + lift + h, z: c.z }, false);
-      body.setRotation(c.q, false);
-    });
+    this.near.length = Math.min(this.near.length, POOL);
+    const same = (s: Slot) => this.near.findIndex((c) => c.cars === s.cars && c.at === s.at);
+    const free: Slot[] = [];
+    for (const s of this.pool) {
+      const i = s.cars ? same(s) : -1;
+      if (i >= 0) this.near.splice(i, 1);
+      else free.push(s);
+    }
+    for (const s of free) {
+      const c = this.near.pop();
+      if (!c) {
+        if (s.cars) {
+          s.cars = null;
+          s.body.setGravityScale(0, false);
+          s.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+          s.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+          s.body.setTranslation({ x: 0, y: -500 - this.pool.indexOf(s) * 9, z: 0 }, false);
+          s.body.sleep();
+        }
+        continue;
+      }
+      const h = c.car.half.y;
+      Object.assign(s, { cars: c.cars, at: c.at, ox: c.ox, oz: c.oz, high: h + 0.02 });
+      this.p.set(0, s.high, 0).applyQuaternion(c.q);
+      s.shell.setHalfExtents({ x: c.car.half.x, y: h, z: c.car.half.z });
+      s.body.setTranslation({ x: c.x + this.p.x, y: c.y + this.p.y, z: c.z + this.p.z }, false);
+      s.body.setRotation(c.q, false);
+      s.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      s.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      s.body.setGravityScale(1, false);
+      s.body.sleep();
+    }
     this.near.length = 0;
   }
 }

@@ -12,6 +12,7 @@ import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Environment } from '../render/Environment';
 import { PostPipeline } from '../render/PostPipeline';
 import { QualityGovernor } from '../render/QualityGovernor';
+import { Town } from '../traffic/Town';
 import { Hud } from '../ui/Hud';
 import { E36 } from '../vehicle/specs/e36';
 import { Vehicle } from '../vehicle/Vehicle';
@@ -42,6 +43,7 @@ export class Game {
   private env!: Environment;
   private post: PostPipeline | null = null;
   private sound!: CarSound;
+  private town!: Town;
   private time = 0;
   private spawn = 0;
   private safe: SafeSpot[] = [];
@@ -80,10 +82,12 @@ export class Game {
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));
     this.device = new Keyboard(window, (a) => this.act(a));
 
+    this.town = new Town(this.world, this.physics.world, this.scene, this.camera, this.vehicle, this.quality.life);
     const rules: System = {
       fixedUpdate: (dt) => {
         this.device.read(this.vehicle.controls);
         this.vehicle.beforeStep(dt);
+        this.town.beforeStep(dt);
       },
       update: (dt, alpha) => {
         this.watch(dt);
@@ -94,6 +98,7 @@ export class Game {
         this.tracks.update();
         spray.update(dt);
         env.setFocus(this.vehicle.position);
+        this.town.update(this.loop.paused ? 0 : dt, env.now.night);
         this.world.night.night = view.night = env.now.night;
         this.hud.update(this.vehicle);
       },
@@ -101,6 +106,7 @@ export class Game {
     const step = () => {
       this.physics.step();
       this.vehicle.afterStep();
+      this.town.afterStep();
       if (this.vehicle.impact > 1) this.events.emit('impact', { speed: this.vehicle.impact });
     };
     const systems: System[] = [rules, this.world, this.chase, env, this.sound];
@@ -201,6 +207,7 @@ export class Game {
       v.place(wait.x, Number.isNaN(wait.y) ? this.world.height(wait.x, wait.z) : wait.y, wait.z, wait.heading);
       this.chase.snap();
       this.view.wear.clear();
+      this.town.reset();
       this.pendingSpawn = null;
       this.loop.paused = false;
       this.safeTimer = 0;

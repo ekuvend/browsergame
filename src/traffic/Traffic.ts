@@ -1,0 +1,337 @@
+import type { LaneGraph, Link } from './LaneGraph';
+import { Route, STEP, type Crossing } from './Route';
+import { lightAt } from './signals';
+
+/** Something on or near the road that drivers must not hit. Two or three discs along its length. */
+export interface Hazard { x: number; z: number; /** heading, clockwise from north */ yaw: number; speed: number; half: number; radius: number }
+
+export type Mood = 'drive' | 'crashed';
+
+export interface Driver {
+  id: number;
+  route: Route;
+  /** Front axle on the route, m. */
+  s: number;
+  speed: number;
+  mood: Mood;
+  /** Body type and paint, 0..1. */
+  dice: number;
+  /** Half length and half width. */
+  half: number;
+  wide: number;
+  /** Swerve to the left of the lane, m. */
+  dodge: number;
+  /** Seconds without moving although it wants to. */
+  stuck: number;
+  braking: boolean;
+  x: number; y: number; z: number; yaw: number; pitch: number;
+  bridge: boolean;
+  /** Seconds since the crash. */
+  since: number;
+  /** Honks when it is fed up. */
+  honk: boolean;
+  /** Slower or faster by nature. */
+  haste: number;
+  /** Own copies, so a decision lasts. */
+  accel: number;
+  think: number;
+  passes: Crossing[];
+}
+
+export interface TrafficOptions {
+  count: number;
+  random?: () => number;
+  /** Is the point inside the player's view? */
+  seen?: (x: number, z: number) => boolean;
+  /** Ground under a car that is not on a bridge. */
+  height?: (x: number, z: number) => number;
+}
+
+const NEAR = 110, FAR = 400;
+/** Hard but believable braking on snow. */
+const BRAKE = 2.4;
+const WHEELBASE = 2.65;
+
+const spot = { x: 0, y: 0, z: 0, pace: 0, bridge: false }, tail = { ...spot }, ghost = { ...spot };
+
+/** The other drivers. Knows streets, lights, right of way and distance; draws nothing. */
+export class Traffic {
+  readonly drivers: Driver[] = [];
+  /** Things put on the road from outside: the player, people. */
+  hazards: Hazard[] = [];
+  private next = 1;
+  private random: () => number;
+  private version = -1;
+  private weights: number[] = [];
+  private total = 0;
+  private booked: { driver: Driver; crossing: Crossing }[] = [];
+  private wait = 0;
+
+  constructor(private graph: LaneGraph, private options: TrafficOptions) {
+    this.random = options.random ?? Math.random;
+  }
+
+  clear(): void {
+    this.drivers.length = 0;
+    this.booked.length = 0;
+  }
+
+  set count(n: number) {
+    this.options.count = n;
+  }
+
+  update(dt: number, clock: number, x: number, z: number, fresh = false): void {
+    this.populate(dt, x, z, fresh);
+    for (const d of this.drivers) {
+      if (d.mood === 'crashed') {
+        d.since += dt;
+        d.speed = 0;
+        continue;
+      }
+      d.think -= dt;
+      if (d.think <= 0) {
+        d.think = 0.1;
+        this.decide(d, clock);
+      }
+      d.speed = Math.max(0, d.speed + d.accel * dt);
+      if (d.speed < 0.05 && d.accel <= 0) d.speed = 0;
+      d.braking = d.accel < -0.7 || d.speed < 0.2;
+      d.s += d.speed * dt;
+      d.stuck = d.speed < 0.3 ? d.stuck + dt : 0;
+      this.place(d);
+    }
+  }
+
+  // -- coming and going ----------------------------------------------------------
+  private populate(dt: number, x: number, z: number, fresh: boolean): void {
+    if (this.version !== this.graph.version) {
+      this.version = this.graph.version;
+      this.total = 0;
+      // Big streets carry far more cars per metre.
+      this.weights = this.graph.links.map((l) => (this.total += l.dead ? 0 : l.length * [3.2, 3.2, 2.6, 1.7, 0.7, 0.35][l.rank]));
+    }
+    for (let i = this.drivers.length - 1; i >= 0; i--) {
+      const d = this.drivers[i], away = Math.hypot(d.x - x, d.z - z), hidden = !this.options.seen?.(d.x, d.z);
+      const gone = d.route.end - d.s < 6;
+      if (away > FAR + 40 || (gone && (away > 160 || hidden)) || (hidden && away > 60 && (d.stuck > 40 || d.since > 60))) this.remove(i);
+    }
+    this.wait -= dt;
+    if (!this.total || (this.wait > 0 && !fresh)) return;
+    this.wait = 0.25;
+    for (let tries = fresh ? this.options.count * 12 : 6; tries > 0 && this.drivers.length < this.options.count; tries--) this.spawn(x, z, fresh);
+  }
+
+  private remove(i: number): void {
+    const [d] = this.drivers.splice(i, 1);
+    this.release(d);
+  }
+
+  /** Gives junctions back once the tail is out. */
+  private release(d: Driver, passed = Infinity): void {
+    if (!d.passes.some((c) => c.leave <= passed)) return;
+    d.passes = d.passes.filter((c) => c.leave > passed);
+    this.booked = this.booked.filter((b) => b.driver !== d || b.crossing.leave > passed);
+  }
+
+  private spawn(x: number, z: number, fresh: boolean): void {
+    const roll = this.random() * this.total;
+    let lo = 0, hi = this.weights.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (this.weights[m] < roll) lo = m + 1;
+      else hi = m;
+    }
+    const link = this.graph.links[lo];
+    if (!link || link.dead || link.length < 8) return;
+    const at = 2 + this.random() * (link.length - 4), route = new Route(link, Math.floor(this.random() * link.lanes.length), at, this.random);
+    const [px, , pz] = route.points, away = Math.hypot(px - x, pz - z);
+    if (away > FAR || away < (fresh ? 30 : NEAR)) return;
+    // Nobody appears out of thin air in plain sight.
+    if (!fresh && away < 300 && this.options.seen?.(px, pz)) return;
+    if (this.drivers.some((o) => Math.hypot(o.x - px, o.z - pz) < 16) || this.hazards.some((h) => Math.hypot(h.x - px, h.z - pz) < 14)) return;
+    if (!route.extend(0, 60) || route.end < 20) return;
+    const d: Driver = {
+      id: this.next++, route, s: route.start + WHEELBASE + 1, speed: 0, mood: 'drive', dice: this.random(), half: 2.2, wide: 0.9, dodge: 0, stuck: 0, braking: false,
+      x: px, y: 0, z: pz, yaw: 0, pitch: 0, bridge: false, since: 0, honk: false, haste: 0.88 + this.random() * 0.24, accel: 0, think: this.random() * 0.1, passes: [],
+    };
+    route.sample(d.s, spot);
+    d.speed = route.halts.some((h) => h.at - d.s < 40) || route.crossings.some((c) => c.enter - d.s < 25) ? 0 : Math.min(spot.pace, 9);
+    this.place(d);
+    this.drivers.push(d);
+  }
+
+  // -- where the car stands ------------------------------------------------------
+  private place(d: Driver): void {
+    d.route.sample(d.s, spot);
+    d.route.sample(d.s - WHEELBASE, tail);
+    const height = this.options.height;
+    if (height) {
+      if (!spot.bridge) spot.y = height(spot.x, spot.z);
+      if (!tail.bridge) tail.y = height(tail.x, tail.z);
+    }
+    const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz) || 1;
+    d.yaw = Math.atan2(dx, -dz);
+    d.pitch = Math.atan2(spot.y - tail.y, len);
+    // Left of the direction of travel is (dz, -dx).
+    d.x = (spot.x + tail.x) / 2 + (dz / len) * d.dodge;
+    d.y = (spot.y + tail.y) / 2;
+    d.z = (spot.z + tail.z) / 2 - (dx / len) * d.dodge;
+    d.bridge = spot.bridge || tail.bridge;
+  }
+
+  // -- driving -------------------------------------------------------------------
+  private decide(d: Driver, clock: number): void {
+    const { route } = d, v = d.speed, look = (v * v) / (2 * BRAKE * 0.6) + v * 1.2 + 9;
+    const open = route.extend(d.s, d.s + look + 25);
+    this.release(d, d.s - WHEELBASE - 2);
+    const nose = d.s + (d.half * 2 - WHEELBASE) / 2;
+
+    // Speed that still allows every bend ahead.
+    let limit = Infinity;
+    for (let s = 0; s <= look; s += STEP) {
+      route.sample(d.s + s, spot);
+      limit = Math.min(limit, Math.sqrt((spot.pace * d.haste) ** 2 + 2 * 1.3 * Math.max(0, s - 2)));
+    }
+    let accel = Math.max(-3, Math.min(1.5, (limit - v) * 0.9));
+    const stopAt = (gap: number) => {
+      const need = gap > 0.4 ? (v * v) / (2 * Math.max(gap - 0.6, 0.3)) : 5;
+      if (need > 0.7 || gap < 1.2) accel = Math.min(accel, -Math.min(need * 1.05, 5));
+      else if (gap < 6) accel = Math.min(accel, (Math.sqrt(1.4 * Math.max(gap - 1, 0)) - v) * 1.2);
+    };
+    if (!open && route.end - nose < look) stopAt(route.end - nose - 1);
+
+    // Lights.
+    for (const h of route.halts) {
+      const gap = h.at - nose;
+      if (gap < -0.5 || gap > look + 10) continue;
+      const light = lightAt(clock, h.phase);
+      // Too late to stop: clear the line instead of ending up on it.
+      if (light === 'red' && v * v > 2 * 4 * Math.max(gap, 0.01) && (clock + h.phase * 22) % 44 < 22) continue;
+      if (light === 'red' || (light === 'amber' && gap > v * 2.2)) stopAt(gap);
+    }
+    // Junctions without lights.
+    for (const c of route.crossings) {
+      const gap = c.enter - 1.2 - nose;
+      if (gap < -4 || gap > look + 4 || d.passes.includes(c)) continue;
+      if (this.mayEnter(d, c, gap)) {
+        d.passes.push(c);
+        this.booked.push({ driver: d, crossing: c });
+      } else if (gap > -1) stopAt(gap);
+    }
+
+    // Whatever is on the road ahead.
+    const ahead = this.blocked(d, look + 4, d.dodge);
+    if (ahead) {
+      const gap = ahead.gap, closing = v - ahead.speed;
+      const want = 2.2 + v * 1.1 + Math.max(0, (v * closing) / (2 * Math.sqrt(1.4 * BRAKE)));
+      accel = Math.min(accel, 1.4 * (1 - (want / Math.max(gap, 0.3)) ** 2));
+      accel = Math.max(accel, -7);
+      if (gap < 0.8) accel = Math.min(accel, -5);
+    }
+    // Standing behind something that will not move: go round when the other lane is free.
+    d.honk = false;
+    const parked = !!ahead && ahead.fixed && Math.abs(ahead.speed) < 0.3;
+    if (parked && d.stuck > 2.5 && d.dodge === 0 && !this.blocked(d, 38, 3.1)) d.dodge = 0.01;
+    if (d.dodge > 0) {
+      const back = !this.blocked(d, 9, 0, 5.5) && !this.blocked(d, 9, 0.8, 5.5);
+      d.dodge = back ? Math.max(0, d.dodge - 0.16) : Math.min(3.1, d.dodge + 0.16);
+      if (!back && d.dodge < 3.1 && !this.blocked(d, 12, 3.1)) accel = 0.8;
+      accel = Math.min(accel, (4.2 - v) * 0.9);
+    }
+    if (parked && d.stuck > 4 && this.random() < 0.012) d.honk = true;
+    d.accel = accel;
+  }
+
+  /** Right of way: whoever is in the junction, then the bigger street, then the right hand. */
+  private mayEnter(d: Driver, c: Crossing, gap: number): boolean {
+    if (c.light) return this.free(d, c);
+    const patience = d.stuck;
+    if (!this.free(d, c) && patience < 16) return false;
+    if (gap > 14) return false;
+    if (patience > 9) return true;
+    for (const o of this.drivers) {
+      if (o === d || o.mood !== 'drive') continue;
+      for (const q of o.route.crossings) {
+        if (q.node !== c.node || q.enter < o.s - 1 || q.from === c.from || o.passes.includes(q)) continue;
+        if (!conflict(d, c, o, q)) continue;
+        const far = q.enter - o.s, soon = far / Math.max(o.speed, 2.5);
+        if (soon > 4 || (o.speed < 0.5 && far > 12)) continue;
+        const theirs = priority(q, c);
+        if (theirs < 0 || (theirs === 0 && o.id < d.id && soon < 2.5)) return false;
+      }
+    }
+    return true;
+  }
+
+  private free(d: Driver, c: Crossing): boolean {
+    return !this.booked.some((b) => b.driver !== d && conflict(d, c, b.driver, b.crossing));
+  }
+
+  /** First thing in the way: gap from the bumper, and its speed along our road. */
+  private blocked(d: Driver, reach: number, dodge: number, back = 0): { gap: number; speed: number; fixed: boolean } | null {
+    let best: { gap: number; speed: number; fixed: boolean } | null = null;
+    const nose = d.s + (d.half * 2 - WHEELBASE) / 2, from = nose - back;
+    const test = (x: number, z: number, yaw: number, speed: number, half: number, radius: number, fixed: boolean) => {
+      const away = Math.hypot(x - d.x, z - d.z);
+      if (away > reach + 8) return;
+      const fx = Math.sin(yaw), fz = -Math.cos(yaw), room = d.wide + radius + 0.12;
+      for (const k of half > 1 ? [-1, 0, 1] : [0]) {
+        const px = x + fx * k * (half - radius), pz = z + fz * k * (half - radius);
+        for (let s = 0; s <= reach + back; s += STEP) {
+          if (best && from + s - radius - nose > best.gap) break;
+          d.route.sample(from + s, spot);
+          d.route.sample(from + s - 1, tail);
+          const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz);
+          if (len < 0.2) continue;
+          const lx = dz / len, lz = -dx / len, qx = px - spot.x - lx * dodge, qz = pz - spot.z - lz * dodge;
+          const along = (qx * dx + qz * dz) / len, side = Math.abs(qx * lx + qz * lz);
+          if (Math.abs(along) > STEP * 0.6 || side > room) continue;
+          const gap = Math.max(from + s + along - radius - nose, -back);
+          if (!best || gap < best.gap) best = { gap, speed: speed * ((fx * dx + fz * dz) / len), fixed };
+          break;
+        }
+      }
+    };
+    for (const o of this.drivers) if (o !== d) test(o.x, o.z, o.yaw, o.speed, o.half, o.wide, o.mood === 'crashed');
+    // Two streams that join: the one who came later lets the other slip in first.
+    if (!dodge && !back) for (const o of this.drivers) {
+      if (o.id >= d.id || o.speed < 0.8 || o.mood !== 'drive' || Math.hypot(o.x - d.x, o.z - d.z) > 16) continue;
+      for (const t of [0.7, 1.5]) {
+        o.route.sample(o.s + 0.8 + o.speed * t, ghost);
+        test(ghost.x, ghost.z, o.yaw, o.speed, 0.9, o.wide, false);
+      }
+    }
+    for (const h of this.hazards) test(h.x, h.z, h.yaw, h.speed, h.half, h.radius, h.half > 1);
+    return best;
+  }
+}
+
+/** Negative: `q` goes before `c`. */
+function priority(q: Crossing, c: Crossing): number {
+  if (q.from.rank !== c.from.rank) return q.from.rank - c.from.rank;
+  // From the right goes first: their way points to our left.
+  const s = heading(q.from) - heading(c.from), a = Math.atan2(Math.sin(s), Math.cos(s));
+  if (a < -0.5 && a > -2.6) return -1;
+  if (a > 0.5 && a < 2.6) return 1;
+  // Facing each other: whoever turns left waits.
+  const left = (x: Crossing) => (bend(x) < -0.5 ? 1 : 0);
+  return left(q) - left(c);
+}
+
+function heading(l: Link): number {
+  const p = l.line, n = p.length;
+  return Math.atan2(p[n - 3] - p[n - 6], -(p[n - 1] - p[n - 4]));
+}
+function bend(c: Crossing): number {
+  const p = c.to.line, a = Math.atan2(p[3] - p[0], -(p[5] - p[2])) - heading(c.from);
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/** Do two ways through a junction (or two close ones) touch? */
+function conflict(d: Driver, a: Crossing, o: Driver, b: Crossing): boolean {
+  if (Math.abs(a.node.x - b.node.x) + Math.abs(a.node.z - b.node.z) > 40) return false;
+  if (a.from === b.from && a.lane === b.lane) return false; // one behind the other
+  const p = d.route.trace(a), q = o.route.trace(b);
+  for (let i = 0; i < p.length; i += 2) for (let k = 0; k < q.length; k += 2) if ((p[i] - q[k]) ** 2 + (p[i + 1] - q[k + 1]) ** 2 < 5.8) return true;
+  return false;
+}

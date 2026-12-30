@@ -87,7 +87,7 @@ export function parkCars(raw: RawChunk, m: Manifest, room: Room): Float32Array<A
             // Cars come in groups; narrow streets have them on one side.
             const group = dice(Math.floor(cx / 24) * 24, Math.floor(cz / 24) * 24, 5);
             if (roll > group * 0.85 || (cm < 900 && side !== (dice(way[i * 4], 0, 7) > 0.5 ? 1 : -1))) continue;
-            const off = half - HALF_W - 0.12, x = cx - uz * side * off, z = cz + ux * side * off, yaw = along + (side < 0 && !way[i * 4 + 3] ? Math.PI : 0) + (roll - 0.4) * 0.05;
+            const off = half - HALF_W - 0.12, x = cx - uz * side * off, z = cz + ux * side * off, yaw = along + (side < 0 && !(way[i * 4 + 3] & 1) ? Math.PI : 0) + (roll - 0.4) * 0.05;
             if (fits(x, z, yaw, true)) put(x, z, yaw);
           }
         }

@@ -47,6 +47,13 @@ def floor_level(terrain, geom):
     return float(np.percentile(terrain.sample(*shapely.get_coordinates(shapely.segmentize(geom, 3.0)).T), 85))
 
 
+def along(way, xy):
+    """Height of the finished road at points on its centre line."""
+    line = shapely.linestrings(way.xy)
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(way.xy, axis=0).T))])
+    return np.interp(shapely.line_locate_point(line, shapely.points(xy)), s, way.z)
+
+
 def paint_look(way):
     """How much paint shows through the snow, percent. Salted roads show most."""
     return {"trunk": 95, "primary": 95, "secondary": 90, "tertiary": 65}.get(way.cls, 40)
@@ -226,17 +233,20 @@ def main(name):
         S["deck_w"] = np.array([w.width * 100 for w in ds], "u2")
         S["deck_kind"] = np.array([int(w.cls == "rail") for w in ds], "u1")
 
-        lines, attr, per_way = [], [], []
+        lines, attr, per_way, zs = [], [], [], []
         for i in way_tree.query(box, predicate="intersects"):
             w = way_list[i]
             for g in shapely.get_parts(w.line.intersection(box)):
                 if g.geom_type == "LineString" and g.length > 0.3:
-                    lines.append(shapely.get_coordinates(g))
+                    c = shapely.get_coordinates(shapely.segmentize(g, 12.0) if w.deck or w.cut else g)
+                    lines.append(c)
+                    zs.append(along(w, c))
                     n = names.setdefault(w.name, len(names) + 1) if w.name else 0
-                    attr += [n, rd.CLASSES.index(w.cls), int(w.width * 100), int(w.oneway)]
+                    attr += [n, rd.CLASSES.index(w.cls), int(w.width * 100), int(w.oneway) | int(w.deck) << 1]
                     per_way.append(round(banks[id(w)] * 100))
         S["way_xy"], S["way_n"] = pack_rings(lines, cx, cz, CHUNK)
-        S["way_attr"] = np.array(attr, "u2")  # name index (0 = none), class, width cm, one-way
+        S["way_attr"] = np.array(attr, "u2")  # name index (0 = none), class, width cm, 1 = one-way + 2 = bridge deck
+        S["way_z"] = zq(np.concatenate(zs)) if zs else np.zeros(0, "u2")
 
         S["way_bank"] = np.array(per_way, "u1")  # snow bank beside it, cm
 

@@ -19,6 +19,8 @@ import { ChunkLoader } from './ChunkLoader';
 import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
 import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
+import { LaneGraph } from '../traffic/LaneGraph';
+import { signalSpots } from '../traffic/spots';
 import { SnowField } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 
@@ -40,9 +42,12 @@ const key = (cx: number, cz: number) => `${cx},${cz}`;
 export class World implements System, SnowGround {
   readonly snow: SnowField;
   readonly night = new NightLights();
+  /** Streets of the loaded chunks, for other drivers. */
+  readonly streets = new LaneGraph();
   private ground: GroundShared;
   private detailAt = new THREE.Vector2(Infinity, Infinity);
-  private clock = { value: 0 };
+  /** Seconds, shared with the traffic lights. */
+  readonly clock = { value: 0 };
   viewRadius: number;
   readonly loader: ChunkLoader;
   private live = new Map<string, LiveChunk>();
@@ -53,6 +58,7 @@ export class World implements System, SnowGround {
   private shared: ViewShared;
   private poles: PoleColliders;
   private parked: ParkedCars;
+  readonly fleet: FleetCar[];
   private focus = new THREE.Vector3();
   private size: number;
 
@@ -75,7 +81,7 @@ export class World implements System, SnowGround {
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
     this.poles = new PoleColliders(physics.world);
-    this.parked = new ParkedCars(fleet, this.night, scene, physics.world, quality.parked);
+    this.parked = new ParkedCars((this.fleet = fleet), this.night, scene, physics.world, quality.parked);
   }
 
   static async load(baseUrl: string, scene: THREE.Scene, physics: PhysicsWorld, quality: Quality): Promise<World> {
@@ -120,6 +126,7 @@ export class World implements System, SnowGround {
         c.view.dispose();
         c.collider?.dispose();
         this.live.delete(k);
+        this.streets.remove(k);
         this.night.touch();
         this.parked.touch();
         continue;
@@ -133,6 +140,7 @@ export class World implements System, SnowGround {
     }
     this.request(x, z);
     this.night.update(dt, x, z, this.lamps);
+    this.parked.follow();
     this.parked.update(x, z, this.lots());
     this.poles.update(x, z, this.polesNear);
   }
@@ -168,6 +176,7 @@ export class World implements System, SnowGround {
     this.scene.add(view.group);
     this.night.touch();
     this.parked.touch();
+    this.streets.add(k, data.cx * this.size, data.cz * this.size, data.lanes, signalSpots(data, this.manifest, data.cx * this.size, data.cz * this.size));
     this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 
@@ -183,19 +192,27 @@ export class World implements System, SnowGround {
     }));
   }
 
+  /** The map goes on here, but is not loaded yet. */
+  unloaded = (x: number, z: number): boolean => [-1, 1].some((dx) => [-1, 1].some((dz) => this.exists(x + dx, z + dz) && !this.chunkAt(x + dx, z + dz)));
+
+  /** Loaded pavements, for people on foot. */
+  *pavements() {
+    for (const [key, { data: d }] of this.live) yield { key, x: d.cx * this.size, z: d.cz * this.size, points: d.lanes.walkPoints, start: d.lanes.walkStart };
+  }
+
   /** False past the edge of the built map. */
   exists(x: number, z: number): boolean {
     return this.available.has(key(Math.floor(x / this.size), Math.floor(z / this.size)));
   }
 
-  height(x: number, z: number): number {
+  height = (x: number, z: number): number => {
     const c = this.chunkAt(x, z);
     if (!c) return 0;
     const cell = this.manifest.terrainCell, w = this.size / cell + 3, h = c.data.heights;
     const u = (x - c.data.cx * this.size) / cell + 1, v = (z - c.data.cz * this.size) / cell + 1;
     const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * w + i;
     return (h[o] * (1 - a) + h[o + 1] * a) * (1 - b) + (h[o + w] * (1 - a) + h[o + w + 1] * a) * b;
-  }
+  };
 
   /** `y` tells a bridge deck from the ground below it. */
   surfaceAt = (x: number, y: number, z: number): Surface => {
