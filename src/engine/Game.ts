@@ -82,7 +82,7 @@ export class Game {
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));
     this.device = new Keyboard(window, (a) => this.act(a));
 
-    this.town = new Town(this.world, this.physics.world, this.scene, this.camera, this.vehicle, this.quality.life);
+    this.town = new Town(this.world, this.physics.world, this.scene, this.camera, this.vehicle, this.quality.life, baseUrl, (_, speed) => this.sound.impact(Math.min(speed * 0.35, 4)));
     const rules: System = {
       fixedUpdate: (dt) => {
         this.device.read(this.vehicle.controls);
@@ -163,7 +163,9 @@ export class Game {
         return this.hud.say(d.manual ? 'You shift: Q and E' : 'Automatic gears');
       }
       case 'time': return this.hud.say(this.env.next());
-      case 'horn': return this.sound.horn();
+      case 'horn':
+        this.town.horn = 0.8;
+        return this.sound.horn();
       case 'mute': return this.hud.say(this.sound.toggle() ? 'Sound on' : 'Sound off');
       case 'lights':
         this.view.lights = !(this.view.lights ?? true);

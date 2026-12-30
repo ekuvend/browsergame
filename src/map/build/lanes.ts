@@ -64,7 +64,7 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
   function sidewalk(a: number, b: number, half: number, side: number): void {
     let run: number[] = [], last = 1.6, length = 0, gap = 0;
     const end = () => {
-      if (length > 18) {
+      if (length > 12) {
         walkPoints.push(...run);
         walkStart.push(walkPoints.length / 3);
       }
@@ -78,16 +78,16 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
       for (let s = k === a + 1 ? 0 : 1; s <= n; s++) {
         const cx = ax + (dx * s) / n, cz = az + (dz * s) / n;
         let best = 0, cost = 9;
-        for (let o = 0.9; o <= 4.1; o += 0.4) {
+        for (let o = 0.9; o <= 6.6; o += 0.4) {
           const x = cx + nx * (half + o), z = cz + nz * (half + o);
           if (x < 0.5 || z < 0.5 || x > m.chunkSize - 0.5 || z > m.chunkSize - 0.5) continue;
           if (room.walk(x, z) < 0.35 || room.road(x, z) > -0.4 || room.bank(x, z) > 0.12 || !room.free(x, z)) continue;
           const c = Math.abs(o - last) + Math.abs(o - 2) * 0.15;
           if (c < cost) [best, cost] = [o, c];
         }
-        if (!best || cost > 1.4) {
+        if (!best || cost > 2.3) {
           // Step around a post; a longer gap ends the walk.
-          if (++gap > 1) end();
+          if (++gap > 2) end();
           if (!best) continue;
         }
         const x = cx + nx * (half + best), z = cz + nz * (half + best), p = run.length;
