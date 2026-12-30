@@ -6,12 +6,18 @@ import type { System } from '../engine/Loop';
 import { ChunkCollider } from '../physics/ChunkCollider';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { PoleColliders } from '../physics/PoleColliders';
+import { DetailGrids } from '../render/GroundDetail';
+import type { GroundShared } from '../render/materials/ground';
+import { createPaintMaterial } from '../render/materials/paint';
+import { createNoiseTexture } from '../render/noise';
+import type { SnowGround } from '../vehicle/snow';
 import { createStructureMaterials } from '../render/materials/structure';
 import type { BuiltChunk } from './build/chunk';
 import { ChunkLoader } from './ChunkLoader';
 import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
 import type { Manifest } from './format';
-import { SurfaceSampler } from './SurfaceSampler';
+import { SnowField } from './SnowField';
+import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 
 /** Colliders exist within this distance of the car. */
 const COLLIDER_RADIUS = 110;
@@ -28,7 +34,11 @@ interface LiveChunk {
 const key = (cx: number, cz: number) => `${cx},${cz}`;
 
 /** Streams chunks around a focus point and answers questions about the map. */
-export class World implements System {
+export class World implements System, SnowGround {
+  readonly snow: SnowField;
+  private ground: GroundShared;
+  private detailAt = new THREE.Vector2(Infinity, Infinity);
+  private clock = { value: 0 };
   viewRadius: number;
   readonly loader: ChunkLoader;
   private live = new Map<string, LiveChunk>();
@@ -47,9 +57,17 @@ export class World implements System {
     this.viewRadius = quality.viewRadius;
     this.available = new Set(manifest.chunks.map(([x, z]) => key(x, z)));
     this.loader = new ChunkLoader(manifest, baseUrl, quality.maskSize);
+    this.snow = new SnowField(quality.snowField);
+    const noise = createNoiseTexture(), detail = new DetailGrids(quality.detail);
+    this.ground = {
+      uNoise: { value: noise }, uSnow: { value: this.snow.texture },
+      uSnowAt: { value: new THREE.Vector3(0, 0, 1 / this.snow.span) },
+      uFade: { value: new THREE.Vector2(detail.reach * 0.7, detail.reach) },
+    };
     this.shared = {
-      manifest, materials: createStructureMaterials(), props: createPropAssets(),
-      topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell),
+      manifest, detail, ground: this.ground, props: createPropAssets(this.clock),
+      materials: { ...createStructureMaterials(noise), paint: createPaintMaterial(noise) },
+      topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
     this.poles = new PoleColliders(physics.world);
   }
@@ -75,12 +93,20 @@ export class World implements System {
     return Math.hypot(dx, dz);
   }
 
-  update(): void {
+  update(dt: number): void {
     const { x, z } = this.focus;
+    this.clock.value += dt;
+    this.snow.follow(x, z);
+    this.ground.uSnowAt.value.set(x, z, 1 / this.snow.span);
+    // Fine tiles are picked again every few metres.
+    const moved = Math.hypot(x - this.detailAt.x, z - this.detailAt.y) > 2.5;
+    if (moved) this.detailAt.set(x, z);
     // One upload per frame keeps the frame time flat.
     this.ready.sort((a, b) => this.distance(b.cx, b.cz, x, z) - this.distance(a.cx, a.cz, x, z));
     const next = this.ready.pop();
     if (next) this.attach(next);
+    if (moved || next)
+      for (const c of this.live.values()) c.view.setFocus(x - c.data.cx * this.size, z - c.data.cz * this.size);
 
     for (const [k, c] of this.live) {
       const d = this.distance(c.data.cx, c.data.cz, x, z);
@@ -130,7 +156,7 @@ export class World implements System {
     this.pending.delete(k);
     const view = new ChunkView(data, this.shared);
     this.scene.add(view.group);
-    this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size) });
+    this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 
   private chunkAt(x: number, z: number): LiveChunk | undefined {
@@ -167,6 +193,14 @@ export class World implements System {
     return c.surface.at(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z);
   };
 
+  /** Kerb and snow at a point, ruts included. Nothing on bridges. */
+  shapeAt(x: number, y: number, z: number, out: GroundShape): GroundShape {
+    const c = this.chunkAt(x, z);
+    if (c && y < this.height(x, z) + 0.6) return c.surface.shape(x - c.data.cx * this.size, z - c.data.cz * this.size, out);
+    out.hard = out.bank = out.loose = 0;
+    return out;
+  }
+
   /** Name of the street under a point, or '' when off any named street. */
   streetAt(x: number, z: number): string {
     const c = this.chunkAt(x, z);
@@ -198,8 +232,8 @@ export class World implements System {
         const radius = this.shared.props[kind]?.radius ?? 0;
         if (!radius) return;
         for (let i = c.data.propStart[k]; i < c.data.propStart[k + 1]; i++) {
-          const wx = p[i * 4] + ox, wz = p[i * 4 + 2] + oz;
-          if (Math.abs(wx - x) < r && Math.abs(wz - z) < r) out.push([wx, p[i * 4 + 1], wz, radius]);
+          const wx = p[i * 5] + ox, wz = p[i * 5 + 2] + oz;
+          if (Math.abs(wx - x) < r && Math.abs(wz - z) < r) out.push([wx, p[i * 5 + 1], wz, radius]);
         }
       });
     }

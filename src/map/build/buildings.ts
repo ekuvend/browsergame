@@ -7,6 +7,7 @@ type Ring = number[]; // x, z, x, z ...
 type Plane = [number, number, number];
 
 const PLASTER: Rgb[] = [[214, 196, 160], [201, 178, 142], [190, 120, 96], [170, 182, 160], [205, 205, 198], [222, 206, 176], [160, 170, 182], [198, 160, 120]];
+const OLD_TOWN: Rgb[] = [[226, 206, 166], [214, 190, 150], [206, 154, 122], [224, 216, 200], [196, 204, 184], [230, 220, 190], [204, 178, 160]];
 const PANEL: Rgb[] = [[176, 174, 168], [188, 180, 164], [160, 162, 164], [196, 186, 168], [170, 160, 150]];
 const TIMBER: Rgb[] = [[122, 138, 116], [168, 142, 96], [140, 98, 78], [112, 126, 140], [186, 172, 138], [150, 134, 112]];
 const METAL: Rgb[] = [[142, 150, 158], [170, 172, 172], [120, 130, 142], [158, 146, 134]];
@@ -20,11 +21,19 @@ const LOOK: Record<string, [Rgb[], number]> = {
   civic: [PLASTER, STYLE.homes], sacral: [LIMESTONE, STYLE.stone], canopy: [METAL, STYLE.plain],
 };
 
-/** Wall colour and window style. The seed keeps them stable between visits. */
-export function lookOf(kind: string, seedX: number, seedZ: number, height: number): { color: Rgb; style: number } {
-  const [palette, look] = LOOK[kind] ?? LOOK.generic;
+/** Wall colour and window style. The seed keeps them stable between visits.
+ *  The map has no facade data, so this follows the usual look of each district:
+ *  plaster in the Old Town, timber in the low wooden suburbs, panels on tall flats. */
+export function lookOf(kind: string, seedX: number, seedZ: number, height: number, x = 1e4, z = 1e4): { color: Rgb; style: number } {
+  let [palette, look] = LOOK[kind] ?? LOOK.generic;
   const seed = Math.abs(Math.imul(seedX | 0, 73856093) ^ Math.imul(seedZ | 0, 19349663));
-  return { color: palette[seed % palette.length], style: height < 2.6 ? STYLE.plain : look };
+  const oldTown = Math.hypot(x + 60, z + 60) < 520;
+  if (look === STYLE.homes && oldTown) palette = OLD_TOWN;
+  else if (look === STYLE.homes && kind !== 'civic') {
+    if (height > 14.5) [palette, look] = [PANEL, STYLE.panel];
+    else if (height < 11 && (kind === 'house' || seed % 5 < 3)) [palette, look] = [TIMBER, STYLE.timber];
+  }
+  return { color: palette[(seed >> 3) % palette.length], style: height < 2.6 ? STYLE.plain : look };
 }
 
 /** Sutherland–Hodgman against one half plane. */
@@ -117,9 +126,11 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
   const sizes = raw.get('bld_n');
   const per = raw.get('bld_rings');
   const attr = raw.get('bld_attr');
+  const levels = raw.get('bld_g'), floors = raw.get('bld_floor');
   let ringAt = 0, pt = 0;
   for (let b = 0; b < per.length; b++) {
     const rings: Ring[] = [];
+    const first = pt;
     for (let r = 0; r < per[b]; r++) {
       const ring: Ring = [];
       const n = sizes[ringAt++];
@@ -128,9 +139,13 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
     }
     const h = (v: number) => v / m.heightScale + m.heightBase;
     const y0 = h(attr[b * 4]), top = h(attr[b * 4 + 1]), rh = attr[b * 4 + 2] / m.heightScale;
+    const raised = y0 > h(floors[b]) + 1; // a part that starts higher up
+    const floor = raised ? y0 : h(floors[b]);
+    const near = groundNear(rings, (i) => (raised ? -50 : h(levels[first + i]) - floor));
     const shape = m.roofShapes[attr[b * 4 + 3] & 255];
     const kind = m.buildingKinds[attr[b * 4 + 3] >> 8];
-    const { color, style } = lookOf(kind, rings[0][0] * 64, rings[0][1] * 64, top - y0);
+    const { color, style } = lookOf(kind, rings[0][0] * 64, rings[0][1] * 64, top - floor,
+      raw.cx * m.chunkSize + rings[0][0], raw.cz * m.chunkSize + rings[0][1]);
     const pitched = shape !== 'flat' && rings.length === 1;
     const eave = pitched ? top - rh : top;
 
@@ -160,7 +175,8 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
           // Edges made by the roof split are inside the house: no wall there.
           if (planes.some(([a, b2, c]) => Math.abs(a * ax + b2 * az + c) < 1e-4 && Math.abs(a * bx + b2 * bz + c) < 1e-4)) continue;
           if (!facing) [ax, az, bx, bz] = [bx, bz, ax, az];
-          mesh.wall(ax, az, bx, bz, y0, y0, y(ax, az), y(bx, bz), color, style, 0, undefined, y0, eave - y0);
+          mesh.wall(ax, az, bx, bz, y0, y0, y(ax, az), y(bx, bz), color, style, 0, undefined, floor, eave - floor,
+            near(ax, az), near(bx, bz));
         }
       }
     }
@@ -179,4 +195,26 @@ function area(r: Ring): number {
   let s = 0;
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) s += r[i] * r[j + 1] - r[j] * r[i + 1];
   return s;
+}
+
+/** Ground level at a wall corner, from the nearest corner of the footprint.
+ *  Roof cells add corners of their own, on the line between two real ones. */
+function groundNear(rings: Ring[], level: (point: number) => number): (x: number, z: number) => number {
+  return (x, z) => {
+    let best = Infinity, out = 0, base = 0;
+    for (const r of rings) {
+      const n = r.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const dx = r[i * 2] - r[j * 2], dz = r[i * 2 + 1] - r[j * 2 + 1];
+        const t = Math.min(1, Math.max(0, ((x - r[j * 2]) * dx + (z - r[j * 2 + 1]) * dz) / (dx * dx + dz * dz || 1)));
+        const d = Math.hypot(x - r[j * 2] - t * dx, z - r[j * 2 + 1] - t * dz);
+        if (d < best) {
+          best = d;
+          out = level(base + j) * (1 - t) + level(base + i) * t;
+        }
+      }
+      base += n;
+    }
+    return out;
+  };
 }

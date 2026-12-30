@@ -15,7 +15,7 @@ export const texelSize = (size: number, chunk: number): number => chunk / (size 
 type Pts = ArrayLike<number>;
 
 /** Lowers `d2` to the squared distance to segment ab, inside `reach`. */
-function splat(d2: Float32Array, n: number, s: number, ax: number, az: number, bx: number, bz: number, reach: number) {
+export function splat(d2: Float32Array, n: number, s: number, ax: number, az: number, bx: number, bz: number, reach: number) {
   const x0 = Math.max(0, Math.ceil((Math.min(ax, bx) - reach) / s + 0.5));
   const x1 = Math.min(n - 1, Math.floor((Math.max(ax, bx) + reach) / s + 0.5));
   const z0 = Math.max(0, Math.ceil((Math.min(az, bz) - reach) / s + 0.5));
@@ -36,7 +36,7 @@ function splat(d2: Float32Array, n: number, s: number, ax: number, az: number, b
 }
 
 /** Signed distance to polygon set `name` (even-odd rule). */
-function polygonField(raw: RawChunk, name: string, n: number, s: number): Float32Array | null {
+export function polygonField(raw: RawChunk, name: string, n: number, s: number): Float32Array | null {
   const xy = raw.get(`${name}_xy`) as Pts;
   if (!xy.length) return null;
   const field = new Float32Array(n * n).fill(SDF_REACH * SDF_REACH);
@@ -69,7 +69,7 @@ function polygonField(raw: RawChunk, name: string, n: number, s: number): Float3
   return field;
 }
 
-function lineField(raw: RawChunk, name: string, n: number, s: number, reach: number): Float32Array | null {
+export function lineField(raw: RawChunk, name: string, n: number, s: number, reach: number): Float32Array | null {
   const xy = raw.get(`${name}_xy`) as Pts;
   if (!xy.length) return null;
   const d2 = new Float32Array(n * n).fill(reach * reach);
@@ -80,7 +80,10 @@ function lineField(raw: RawChunk, name: string, n: number, s: number, reach: num
   return d2;
 }
 
-export function buildMask(raw: RawChunk, m: Manifest, size: number): Uint8Array<ArrayBuffer> {
+/** Float fields that the relief is made from as well. */
+export interface GroundFields { road: Float32Array | null; pave: Float32Array | null; rail: Float32Array | null }
+
+export function buildMask(raw: RawChunk, m: Manifest, size: number): { mask: Uint8Array<ArrayBuffer>; fields: GroundFields } {
   const s = texelSize(size, m.chunkSize);
   const out = new Uint8Array(size * size * 4);
   const road = polygonField(raw, 'road', size, s);
@@ -119,5 +122,5 @@ export function buildMask(raw: RawChunk, m: Manifest, size: number): Uint8Array<
     const salt = main ? ramp(main[k]) : 0;
     out[o + 3] = byte(128 + 127 * water - 127 * salt * (1 - water));
   }
-  return out;
+  return { mask: out, fields: { road, pave, rail } };
 }

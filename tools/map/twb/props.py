@@ -3,8 +3,9 @@ import numpy as np
 import shapely
 
 from .sources import tags_of
+from .street import face_road
 
-PROPS = ["tree", "conifer", "lamp", "signal", "bus_stop"]
+PROPS = ["tree", "conifer", "lamp", "signal", "bus_stop", "lamp_low", "signal_arm", "signal_walk"]
 #            height, thickness
 BARRIERS = {"fence": (1.6, 0.06), "wall": (1.8, 0.3), "retaining_wall": (1.0, 0.4),
             "city_wall": (8.0, 1.8), "guard_rail": (0.75, 0.15), "hedge": (1.2, 0.7)}
@@ -20,8 +21,8 @@ def _touches(points, areas):
     return hit
 
 
-def load_props(land, infra, road, decks, water, bounds):
-    """(x, y, kind, scale). Real points first, then trees to fill mapped woods."""
+def load_props(land, infra, road, decks, water, bounds, ways, poles):
+    """(x, y, kind, scale, yaw). `poles` are the finished signals. Real points first, then trees to fill mapped woods."""
     rng = np.random.default_rng(1219)  # first written mention of Tallinn
     pts, kinds = [], []
 
@@ -38,7 +39,7 @@ def load_props(land, infra, road, decks, water, bounds):
                 p = r.geom.interpolate(d)
                 add((p.x, p.y), 0)
     for r in infra.itertuples():
-        k = {"street_lamp": 2, "traffic_signals": 3, "bus_stop": 4}.get(r.class_)
+        k = {"street_lamp": 2, "bus_stop": 4}.get(r.class_)
         if k and r.geom.geom_type == "Point":
             add((r.geom.x, r.geom.y), k)
 
@@ -59,7 +60,7 @@ def load_props(land, infra, road, decks, water, bounds):
 
     P, K = np.array(pts), np.array(kinds)
     geoms = shapely.points(P)
-    solid = np.isin(K, (0, 1, 2))
+    solid = K != 3
     drop = solid & (_touches(geoms, road) | _touches(geoms, decks))
     drop |= (K < 2) & _touches(geoms, np.array([g for g, _ in water]))
     gap = np.full(len(P), 99.0)
@@ -71,7 +72,18 @@ def load_props(land, infra, road, decks, water, bounds):
     # Real conifers stay where they are, but their skirts keep out of the lane.
     skirt = K == 1
     scale[skirt] = np.minimum(scale[skirt], np.maximum(gap[skirt] / CONIFER_R, 0.45))
-    return np.column_stack([P, K, scale])[~drop]
+    yaw = rng.uniform(0, 2 * np.pi, len(P))
+    face, kerb = face_road(P, ways)
+    post = (K == 2) | (K == 4)
+    yaw[post] = face[post]
+    K = np.where((K == 2) & (kerb > 7), 5, K)  # park and yard lamps are short
+    out = np.column_stack([P, K, scale, yaw])[~drop]
+    signs = np.array([(x, y, PROPS.index(kind), phase, a) for x, y, kind, phase, a in poles]).reshape(-1, 5)
+    # Lamps and trees must not stand inside a signal.
+    if len(signs):
+        d = shapely.distance(shapely.points(out[:, :2]), shapely.multipoints(signs[:, :2]))
+        out = out[d > 0.5]
+    return np.concatenate([out, signs])
 
 
 def load_barriers(infra, road, low_decks, paths):

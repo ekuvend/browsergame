@@ -1,21 +1,32 @@
 import { SURFACES, type Surface } from '../config/surfaces';
 import { SDF_SCALE, texelSize } from './build/mask';
 import { ICE_ON_ROAD, iceNoise } from './ice';
+import { bankProfile, BANK_SCALE, KERB_FACE, KERB_SCALE, LOOSE_DEPTH, smooth } from './relief';
 
-/** CPU side of the ground mask. Same rules as the ground shader. */
+/** Shape of the ground on top of the height grid, before any car drove there. */
+export interface GroundShape {
+  /** Kerb and pavement, metres above the grid. */
+  hard: number;
+  /** Ploughed snow on top of that. */
+  bank: number;
+  /** Fresh snow below the grid surface. */
+  loose: number;
+}
+
+/** CPU side of the ground textures. Same rules as the ground shader. */
 export class SurfaceSampler {
   private scale: number;
 
-  constructor(private mask: Uint8Array, private size: number, chunkSize: number) {
+  constructor(private mask: Uint8Array, private size: number, chunkSize: number, private relief?: Uint8Array) {
     this.scale = 1 / texelSize(size, chunkSize);
   }
 
-  private read(x: number, z: number, channel: number): number {
+  private read(x: number, z: number, channel: number, m = this.mask): number {
     const n = this.size;
     const u = Math.min(Math.max(x * this.scale + 0.5, 0), n - 1.001);
     const v = Math.min(Math.max(z * this.scale + 0.5, 0), n - 1.001);
     const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
-    const o = (j * n + i) * 4 + channel, m = this.mask, d = n * 4;
+    const o = (j * n + i) * 4 + channel, d = n * 4;
     return (m[o] * (1 - a) + m[o + 4] * a) * (1 - b) + (m[o + d] * (1 - a) + m[o + d + 4] * a) * b;
   }
 
@@ -34,6 +45,20 @@ export class SurfaceSampler {
       if (road < 0.35) return SURFACES.loose;
       return iceNoise(wx, wz) > ICE_ON_ROAD ? SURFACES.ice : SURFACES.packed;
     }
+    if (this.relief && bankProfile(this.read(x, z, 0, this.relief) / BANK_SCALE, -road) > 0.06) return SURFACES.loose;
     return this.read(x, z, 1) > 128 ? SURFACES.packed : SURFACES.loose;
+  }
+
+  shape(x: number, z: number, out: GroundShape): GroundShape {
+    out.hard = out.bank = out.loose = 0;
+    if (!this.relief) return out;
+    const d = -this.roadDepth(x, z);
+    if (d > 0) {
+      out.hard = (this.read(x, z, 1, this.relief) / KERB_SCALE) * smooth(0, KERB_FACE, d);
+      out.bank = bankProfile(this.read(x, z, 0, this.relief) / BANK_SCALE, d);
+      const bare = smooth(-0.3, 0.1, (this.read(x, z, 1) - 128) / SDF_SCALE);
+      if (this.read(x, z, 3) < 150) out.loose = LOOSE_DEPTH * smooth(0.3, 1.2, d) * (1 - bare);
+    }
+    return out;
   }
 }

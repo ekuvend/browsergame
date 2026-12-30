@@ -82,10 +82,10 @@ export function addDecks(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: Col
     for (let k = a; k < b - 1; k++) {
       const [lx, lz] = at(k, 1), [rx, rz] = at(k, -1), [mx, mz] = at(k + 1, 1), [sx, sz] = at(k + 1, -1);
       const y0 = y(k), y1 = y(k + 1);
-      for (const [dy, ny, c] of [[0, 1, top], [-DECK_THICK, -1, CONCRETE]] as const) {
+      for (const [dy, ny, c, style] of [[0, 1, top, kind[i] ? STYLE.snow : STYLE.road], [-DECK_THICK, -1, CONCRETE, STYLE.plain]] as const) {
         const v = [
-          mesh.vertex(lx, y0 + dy, lz, 0, ny, 0, c, STYLE.plain), mesh.vertex(rx, y0 + dy, rz, 0, ny, 0, c, STYLE.plain),
-          mesh.vertex(sx, y1 + dy, sz, 0, ny, 0, c, STYLE.plain), mesh.vertex(mx, y1 + dy, mz, 0, ny, 0, c, STYLE.plain),
+          mesh.vertex(lx, y0 + dy, lz, 0, ny, 0, c, style, half, 0, half), mesh.vertex(rx, y0 + dy, rz, 0, ny, 0, c, style, -half, 0, half),
+          mesh.vertex(sx, y1 + dy, sz, 0, ny, 0, c, style, -half, 0, half), mesh.vertex(mx, y1 + dy, mz, 0, ny, 0, c, style, half, 0, half),
         ];
         if (ny > 0) { mesh.tri(v[0], v[1], v[2]); mesh.tri(v[0], v[2], v[3]); }
         else { mesh.tri(v[0], v[2], v[1]); mesh.tri(v[0], v[3], v[2]); }

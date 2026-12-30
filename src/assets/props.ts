@@ -10,6 +10,10 @@ export interface PropAsset {
   /** Not drawn past this distance, metres. */
   range: number;
   castShadow: boolean;
+  /** Scale differs per instance (trees). */
+  sized?: boolean;
+  /** Scale holds a signal phase instead. */
+  phased?: boolean;
 }
 
 function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
@@ -76,7 +80,71 @@ function crossedCards(size: number, height: number): THREE.BufferGeometry {
   return g;
 }
 
-export function createPropAssets(): Record<string, PropAsset> {
+/** Lamps of a signal head, as a vertex number the shader can switch. */
+const LAMP = { red: 1, amber: 2, green: 3, stop: 4, walk: 5 };
+
+/** Marks a part as a lamp (or as dead metal, 0). */
+function lampId(g: THREE.BufferGeometry, id: number): THREE.BufferGeometry {
+  g.setAttribute('lamp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(id), 1));
+  return g;
+}
+
+const metal = (g: THREE.BufferGeometry, c: number) => lampId(paint(g, c), 0);
+const pole = (r0: number, r1: number, h: number, x = 0, z = 0) =>
+  metal(new THREE.CylinderGeometry(r1, r0, h, 8, 1, true).translate(x, h / 2, z), 0x73787d);
+
+/** Signal head. Faces +z. `y` = lower edge. Lens 20 cm, as on Tallinn streets. */
+function head(x: number, y: number, z: number, lamps: (keyof typeof LAMP)[], board = false): THREE.BufferGeometry[] {
+  const step = 0.3, h = lamps.length * step + 0.06, out = [metal(new THREE.BoxGeometry(0.31, h, 0.16).translate(x, y + h / 2, z), 0x17191b)];
+  if (board) out.push(metal(new THREE.BoxGeometry(0.62, h + 0.32, 0.02).translate(x, y + h / 2, z - 0.09), 0x0f1011));
+  lamps.forEach((id, i) => {
+    const cy = y + h - 0.03 - step * (i + 0.5);
+    out.push(lampId(paint(new THREE.CircleGeometry(0.1, 14).translate(x, cy, z + 0.083), 0x202020), LAMP[id]));
+    // Visor: the upper half of a short tube, with snow on it.
+    out.push(metal(new THREE.CylinderGeometry(0.118, 0.118, 0.17, 10, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, cy, z + 0.16), 0x141618));
+  });
+  out.push(metal(new THREE.BoxGeometry(0.33, 0.05, 0.2).translate(x, y + h + 0.02, z), 0xe6ecf4));
+  return out;
+}
+
+/** Fixed-time plan of 44 s, shared by the whole town; two phases per junction.
+ *  Estonian order: red, red + amber, green, blinking green, amber, red. */
+const SIGNAL_GLSL = /* glsl */ `
+  float signalOn(float lamp, float phase, float t) {
+    float s = mod(t + phase * 22.0, 44.0), blink = step(0.5, fract(t));
+    if (lamp < 1.5) return step(20.0, s);
+    if (lamp < 2.5) return step(17.0, s) * step(s, 20.0) + step(42.5, s);
+    if (lamp < 3.5) return step(s, 14.0) + step(14.0, s) * step(s, 17.0) * blink;
+    float walk = step(s, 11.0) + step(11.0, s) * step(s, 14.0) * blink;
+    return lamp < 4.5 ? step(14.0, s) : walk;
+  }`;
+
+function signalMaterial(clock: { value: number }): THREE.Material {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  m.customProgramCacheKey = () => 'signal';
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uClock = clock;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float lamp; varying float vLamp; varying float vPhase;')
+      // The instance colour is the phase, not a tint.
+      .replace('#include <color_vertex>', `vColor = vec4(color, 1.0); vLamp = lamp;
+        #ifdef USE_INSTANCING_COLOR
+          vPhase = instanceColor.r;
+        #else
+          vPhase = 0.0;
+        #endif`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uClock; varying float vLamp; varying float vPhase;\n${SIGNAL_GLSL}`)
+      .replace('#include <emissivemap_fragment>', `
+        if (vLamp > 0.5) {
+          vec3 c = vLamp < 1.5 || (vLamp > 3.5 && vLamp < 4.5) ? vec3(1.0, 0.045, 0.02) : vLamp < 2.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.01, 1.0, 0.30);
+          totalEmissiveRadiance += c * (0.03 + 1.5 * signalOn(floor(vLamp + 0.5), step(0.5, vPhase), uClock));
+        }`);
+  };
+  return m;
+}
+
+export function createPropAssets(clock: { value: number }): Record<string, PropAsset> {
   const painted = new THREE.MeshLambertMaterial({ vertexColors: true });
   const lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   // Bright vertex colours (the lamp head) glow.
@@ -85,31 +153,47 @@ export function createPropAssets(): Record<string, PropAsset> {
       'totalEmissiveRadiance += step(2.0, vColor.r + vColor.g) * vec3(1.6, 1.05, 0.5);');
   };
   const bare = new THREE.MeshLambertMaterial({ map: bareTreeTexture(), alphaTest: 0.28, side: THREE.DoubleSide });
+  const signals = signalMaterial(clock);
 
   const cone = (r: number, h: number, y: number, c: number) => paint(new THREE.ConeGeometry(r, h, 7, 1, true).translate(0, y, 0), c);
   const conifer = mergeGeometries([
     paint(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 5, 1, true).translate(0, 0.8, 0), 0x3d3029),
     cone(2.1, 3.6, 2.8, 0x33483f), cone(1.75, 3.4, 4.6, 0x5a6f68), cone(1.3, 3.0, 6.5, 0x8297a0), cone(0.8, 2.6, 8.4, 0xb4c2cc),
   ]);
+  // Lamps and stops look along +x, toward the road.
   const lamp = mergeGeometries([
     paint(new THREE.CylinderGeometry(0.06, 0.1, 8, 6, 1, true).translate(0, 4, 0), 0x565b60),
     box(1.4, 0.07, 0.07, 0.65, 7.95, 0, 0x565b60),
     box(0.6, 0.1, 0.26, 1.4, 7.9, 0, 0xffffc0),
   ]);
-  const signal = mergeGeometries([
-    paint(new THREE.CylinderGeometry(0.06, 0.07, 3.2, 6, 1, true).translate(0, 1.6, 0), 0x6a6f74),
-    box(0.3, 0.95, 0.26, 0, 3.1, 0, 0x16181a),
-    box(0.17, 0.17, 0.3, 0, 3.4, 0, 0xb02a20), box(0.17, 0.17, 0.3, 0, 3.1, 0, 0x4a3a14), box(0.17, 0.17, 0.3, 0, 2.8, 0, 0x14402a),
+  const low = mergeGeometries([
+    paint(new THREE.CylinderGeometry(0.05, 0.07, 4, 6, 1, true).translate(0, 2, 0), 0x3b4044),
+    box(0.34, 0.22, 0.34, 0, 4.08, 0, 0xffffc0), box(0.44, 0.06, 0.44, 0, 4.22, 0, 0xe6ecf4),
   ]);
   const stop = mergeGeometries([
     paint(new THREE.CylinderGeometry(0.04, 0.04, 2.8, 6, 1, true).translate(0, 1.4, 0), 0x70757a),
-    box(0.5, 0.5, 0.05, 0, 2.6, 0, 0x2b62b8),
+    box(0.05, 0.5, 0.5, 0, 2.6, 0, 0x2b62b8),
   ]);
+  const cars: (keyof typeof LAMP)[] = ['red', 'amber', 'green'];
+  const signal = mergeGeometries([pole(0.06, 0.055, 3.4), ...head(0, 2.35, 0.17, cars)]);
+  // Wide roads: a second head above the lanes, 5.3 m clear, like the real masts.
+  const arm = mergeGeometries([
+    pole(0.11, 0.08, 6.4), ...head(0, 2.35, 0.2, cars),
+    metal(new THREE.CylinderGeometry(0.045, 0.07, 4.6, 8, 1, true).rotateZ(Math.PI / 2).translate(-2.3, 6.2, 0), 0x73787d),
+    ...head(-4.2, 5.35, 0.14, cars, true),
+  ]);
+  const walk = mergeGeometries([
+    pole(0.05, 0.05, 2.9), ...head(0, 2.15, 0.14, ['stop', 'walk']), metal(new THREE.BoxGeometry(0.1, 0.18, 0.09).translate(0, 1.05, 0.07), 0xd8a51c),
+  ]);
+  const sign = { material: signals, range: 300, phased: true };
   return {
-    tree: { geometry: crossedCards(10.5, 10.5), material: bare, radius: 0.22, range: 900, castShadow: true },
-    conifer: { geometry: conifer, material: painted, radius: 0.24, range: 1200, castShadow: true },
+    tree: { geometry: crossedCards(10.5, 10.5), material: bare, radius: 0.22, range: 900, castShadow: true, sized: true },
+    conifer: { geometry: conifer, material: painted, radius: 0.24, range: 1200, castShadow: true, sized: true },
     lamp: { geometry: lamp, material: lampMat, radius: 0.11, range: 420, castShadow: true },
-    signal: { geometry: signal, material: painted, radius: 0.1, range: 260, castShadow: false },
+    lamp_low: { geometry: low, material: lampMat, radius: 0.08, range: 300, castShadow: true },
+    signal: { ...sign, geometry: signal, radius: 0.08, castShadow: true },
+    signal_arm: { ...sign, geometry: arm, radius: 0.12, castShadow: true },
+    signal_walk: { ...sign, geometry: walk, radius: 0.07, range: 180, castShadow: false },
     bus_stop: { geometry: stop, material: painted, radius: 0.06, range: 220, castShadow: false },
   };
 }

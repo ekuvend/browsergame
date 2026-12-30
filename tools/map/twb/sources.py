@@ -1,4 +1,5 @@
 """Download and cache raw geodata, projected to the pipeline frame."""
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -87,7 +88,10 @@ def _download(url, path):
     if not path.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        urllib.request.urlretrieve(url, tmp)
+        try:
+            urllib.request.urlretrieve(url, tmp)
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"{e}\nDownload this by hand and save it as {path}:\n{url}") from None
         tmp.rename(path)
     return path
 
@@ -123,3 +127,19 @@ def name_of(row_names):
 
 def tags_of(v):
     return dict(v) if v is not None else {}
+
+
+def load_etak_roads(bounds):
+    """(lines, surveyed widths, one-way flags) of the national topographic database.
+
+    Land and Spatial Development Board, open data. Width 0 means not surveyed.
+    """
+    import pyogrio
+    path = _download(f"{GEOPORTAL}&page_id=618&andmetyyp=ETAK&f=ETAK_Eesti_SHP_transport.zip",
+                     CACHE / "etak-transport.zip")
+    box = (bounds[0] + E0, bounds[1] + N0, bounds[2] + E0, bounds[3] + N0)
+    meta, _, geom, cols = pyogrio.raw.read(f"/vsizip/{path}", layer="E_501_tee_j", bbox=box,
+                                           columns=["laius", "liiklus"])
+    f = list(meta["fields"])
+    geom = shapely.transform(shapely.force_2d(shapely.from_wkb(geom)), lambda c: c - [E0, N0])
+    return geom, cols[f.index("laius")].astype(float), cols[f.index("liiklus")] != 10

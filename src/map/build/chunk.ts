@@ -1,8 +1,10 @@
 import { parseChunk, RawChunk, XY, type Manifest } from '../format';
 import { addBuildings } from './buildings';
 import { addMeasured } from './measured';
+import { buildMarks, type MarkData } from './marks';
 import { buildMask } from './mask';
 import { ColliderBuilder, MeshBuilder, type MeshData } from './mesh';
+import { buildRelief } from './relief';
 import { addBarriers, addDecks } from './structures';
 
 export interface BuiltChunk {
@@ -11,11 +13,15 @@ export interface BuiltChunk {
   /** (cells + 3)^2 heights, one ring past the edge, row = south. */
   heights: Float32Array<ArrayBuffer>;
   mask: Uint8Array<ArrayBuffer>;
+  /** Kerbs, snow banks, lanes. See map/relief.ts. */
+  relief: Uint8Array<ArrayBuffer>;
+  detailTiles: Uint8Array<ArrayBuffer>;
   maskSize: number;
+  marks: MarkData;
   solid: MeshData;
   fence: MeshData;
   collider: { vertices: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer> };
-  /** x, y, z, scale per prop; grouped by kind through propStart. */
+  /** x, y, z, scale, yaw per prop; grouped by kind through propStart. */
   props: Float32Array<ArrayBuffer>;
   propStart: number[];
   /** Centre lines for street names and, later, traffic. */
@@ -23,19 +29,20 @@ export interface BuiltChunk {
 }
 
 function buildProps(raw: RawChunk, m: Manifest) {
-  const xy = raw.get('prop_xy'), z = raw.get('prop_z'), kind = raw.get('prop_kind'), scale = raw.get('prop_scale');
+  const xy = raw.get('prop_xy'), z = raw.get('prop_z'), kind = raw.get('prop_kind'), scale = raw.get('prop_scale'), yaw = raw.get('prop_yaw');
   const counts = m.propKinds.map(() => 0);
   for (let i = 0; i < kind.length; i++) counts[kind[i]]++;
   const propStart = [0];
   for (const c of counts) propStart.push(propStart[propStart.length - 1] + c);
   const next = propStart.slice();
-  const props = new Float32Array(kind.length * 4);
+  const props = new Float32Array(kind.length * 5);
   for (let i = 0; i < kind.length; i++) {
-    const o = next[kind[i]]++ * 4;
+    const o = next[kind[i]]++ * 5;
     props[o] = xy[i * 2] * XY;
     props[o + 1] = z[i] / m.heightScale + m.heightBase;
     props[o + 2] = xy[i * 2 + 1] * XY;
     props[o + 3] = scale[i] / 100;
+    props[o + 4] = (yaw[i] / 256) * Math.PI * 2;
   }
   return { props, propStart };
 }
@@ -65,16 +72,19 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addMeasured(raw, m, solid, col);
   addBarriers(raw, m, solid, fence, col);
   addDecks(raw, m, solid, col);
+  const { mask, fields } = buildMask(raw, m, maskSize);
+  const relief = buildRelief(raw, m, maskSize, fields);
   return {
     cx: raw.cx, cz: raw.cz, heights,
-    mask: buildMask(raw, m, maskSize), maskSize,
+    mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
     solid: solid.build(), fence: fence.build(), collider: col.build(),
     ...buildProps(raw, m), ways: buildWays(raw),
   };
 }
 
 export function transferables(c: BuiltChunk): ArrayBuffer[] {
-  const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.index.buffer];
-  return [c.heights.buffer, c.mask.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
+  const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.foot.buffer, d.index.buffer];
+  return [c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
+    c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
     c.collider.indices.buffer, c.props.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer];
 }

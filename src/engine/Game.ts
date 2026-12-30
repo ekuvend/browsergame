@@ -58,7 +58,7 @@ export class Game {
     this.hud = new Hud(this.ui, this.world.manifest.attribution);
     this.hud.loading('Clearing the snow…');
 
-    this.vehicle = new Vehicle(this.physics.world, BEATER, this.world.surfaceAt);
+    this.vehicle = new Vehicle(this.physics.world, BEATER, this.world.surfaceAt, this.world);
     const view = new VehicleView(this.vehicle);
     this.tracks = new TyreTracks(this.vehicle);
     const spray = new SnowSpray(this.vehicle);

@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+import { TILE } from '../map/build/relief';
+
+/** [reach in metres, cells per tile side], nearest first. */
+export type DetailLevels = readonly (readonly [number, number])[];
+
+const SKIRT = 0.35;
+/** Ground has the dearest pixels: draw it after houses and trees hid some. */
+export const GROUND_ORDER = 1;
+
+/** One square grid from 0 to 1 with a short skirt. y = how far a vertex hangs. */
+function tileGrid(cells: number): { position: THREE.BufferAttribute; index: THREE.BufferAttribute } {
+  const n = cells + 1, p: number[] = [], index: number[] = [], rim: number[] = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) p.push(c / cells, 0, r / cells);
+  for (let r = 0; r < cells; r++)
+    for (let c = 0; c < cells; c++) {
+      const a = r * n + c;
+      index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+  for (let i = 0; i < cells; i++) rim.push(i);
+  for (let i = 0; i < cells; i++) rim.push(i * n + cells);
+  for (let i = cells; i > 0; i--) rim.push(cells * n + i);
+  for (let i = cells; i > 0; i--) rim.push(i * n);
+  rim.forEach((v, i) => {
+    p.push(p[v * 3], SKIRT, p[v * 3 + 2]);
+    const b = rim[(i + 1) % rim.length], sa = n * n + i, sb = n * n + ((i + 1) % rim.length);
+    index.push(v, b, sa, b, sb, sa);
+  });
+  return { position: new THREE.BufferAttribute(new Float32Array(p), 3), index: new THREE.BufferAttribute(new Uint16Array(index), 1) };
+}
+
+/** Grids shared by every chunk. */
+export class DetailGrids {
+  readonly grids: ReturnType<typeof tileGrid>[];
+
+  constructor(readonly levels: DetailLevels) {
+    this.grids = levels.map(([, cells]) => tileGrid(cells));
+  }
+
+  get reach(): number {
+    return this.levels[this.levels.length - 1][0];
+  }
+}
+
+/** Fine ground tiles of one chunk near the car. Only these have real kerbs,
+ *  banks and ruts; the plain 4 m mesh leaves a hole where they are. */
+export class GroundDetail {
+  private meshes: THREE.Mesh<THREE.InstancedBufferGeometry>[];
+  /** Level + 1 per tile, 0 = plain ground. */
+  private state: Uint8Array;
+  private side: number;
+
+  constructor(private grids: DetailGrids, private tiles: Uint8Array, chunkSize: number, material: THREE.Material,
+              sphere: THREE.Sphere, parent: THREE.Group) {
+    this.side = chunkSize / TILE;
+    this.state = new Uint8Array(tiles.length);
+    this.meshes = grids.grids.map(({ position, index }) => {
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', position);
+      g.setIndex(index);
+      g.setAttribute('tile', new THREE.InstancedBufferAttribute(new Float32Array(tiles.length * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      g.instanceCount = 0;
+      g.boundingSphere = sphere;
+      const mesh = new THREE.Mesh(g, material);
+      mesh.receiveShadow = true;
+      mesh.renderOrder = GROUND_ORDER;
+      mesh.visible = false;
+      parent.add(mesh);
+      mesh.updateMatrixWorld(true);
+      mesh.matrixAutoUpdate = false;
+      return mesh;
+    });
+  }
+
+  /** x, z chunk-local. Returns the new tile state if it changed. */
+  update(x: number, z: number): Uint8Array | null {
+    const { levels } = this.grids, n = this.side;
+    const bare = levels[Math.min(1, levels.length - 1)][0] * 0.6;
+    let changed = false;
+    for (let k = 0; k < this.state.length; k++) {
+      const c = (k % n) * TILE, r = Math.floor(k / n) * TILE;
+      const d = Math.hypot(Math.max(c - x, 0, x - c - TILE), Math.max(r - z, 0, z - r - TILE));
+      const level = this.tiles[k] || d < bare ? levels.findIndex(([reach]) => d < reach) + 1 : 0;
+      if (level !== this.state[k]) {
+        this.state[k] = level;
+        changed = true;
+      }
+    }
+    if (!changed) return null;
+    this.meshes.forEach((mesh, l) => {
+      const at = mesh.geometry.getAttribute('tile') as THREE.InstancedBufferAttribute;
+      let i = 0;
+      this.state.forEach((s, k) => {
+        if (s === l + 1) at.setXYZ(i++, (k % n) * TILE, Math.floor(k / n) * TILE, TILE);
+      });
+      mesh.geometry.instanceCount = i;
+      mesh.visible = i > 0;
+      at.clearUpdateRanges();
+      at.addUpdateRange(0, Math.max(i, 1) * 3);
+      at.needsUpdate = true;
+    });
+    return this.state;
+  }
+
+  dispose(): void {
+    for (const m of this.meshes) {
+      m.removeFromParent();
+      // The grid buffers are shared: detach them first.
+      m.geometry.deleteAttribute('position');
+      m.geometry.setIndex(null);
+      m.geometry.dispose();
+    }
+  }
+}

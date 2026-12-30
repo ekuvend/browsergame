@@ -14,6 +14,7 @@ const SPIRE: Rgb = [92, 104, 100];
 export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder): void {
   const xy = raw.get('lod_xy'), zq = raw.get('lod_z'), sizes = raw.get('lod_n');
   const faces = raw.get('lod_faces'), kinds = raw.get('lod_kind');
+  const ground = raw.get('lod_g'), floors = raw.get('lod_floor');
   const height = (i: number) => zq[i] / m.heightScale + m.heightBase;
   let ring = 0, pt = 0;
   for (let b = 0; b < faces.length; b++) {
@@ -28,25 +29,30 @@ export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: 
         }
         ring++;
       } while (ring < sizes.length && sizes[ring] & HOLE);
-    const { color, style } = lookOf(m.buildingKinds[kinds[b]], xy[pt0 * 2], xy[pt0 * 2 + 1], top - y0);
+    const floor = floors[b] / m.heightScale + m.heightBase;
+    const { color, style } = lookOf(m.buildingKinds[kinds[b]], xy[pt0 * 2], xy[pt0 * 2 + 1], top - floor,
+      raw.cx * m.chunkSize + xy[pt0 * 2] * XY, raw.cz * m.chunkSize + xy[pt0 * 2 + 1] * XY);
 
     ring = ring0;
     pt = pt0;
     for (let f = 0; f < faces[b]; f++) {
-      const p: number[] = [], holes: number[] = [];
+      const p: number[] = [], g: number[] = [], holes: number[] = [];
       const outer = sizes[ring];
       do {
         if (p.length) holes.push(p.length / 3);
-        for (const end = pt + (sizes[ring] & ~HOLE); pt < end; pt++) p.push(xy[pt * 2] * XY, height(pt), xy[pt * 2 + 1] * XY);
+        for (const end = pt + (sizes[ring] & ~HOLE); pt < end; pt++) {
+          p.push(xy[pt * 2] * XY, height(pt), xy[pt * 2 + 1] * XY);
+          g.push(ground[pt] / m.heightScale + m.heightBase - floor);
+        }
         ring++;
       } while (ring < sizes.length && sizes[ring] & HOLE);
-      addFace(p, outer, holes, y0, color, style, mesh, col);
+      addFace(p, g, outer, holes, y0, floor, color, style, mesh, col);
     }
   }
 }
 
 /** One flat face: points x, y, z; the first `outer` of them are its outline. */
-function addFace(p: number[], outer: number, holes: number[], y0: number, color: Rgb, style: number,
+function addFace(p: number[], g: number[], outer: number, holes: number[], y0: number, floor: number, color: Rgb, style: number,
                  mesh: MeshBuilder, col: ColliderBuilder): void {
   // Newell normal. The source winds faces counter-clockwise seen from outside.
   let nx = 0, ny = 0, nz = 0;
@@ -65,13 +71,14 @@ function addFace(p: number[], outer: number, holes: number[], y0: number, color:
   // Along the wall, to the right seen from outside.
   const ux = isWall ? nz / h : 0, uz = isWall ? -nx / h : 0;
   const n = p.length / 3, flat: number[] = [];
+  let g0 = 0, g1 = 0;
   let u0 = Infinity, u1 = -Infinity, top = -Infinity, low = Infinity;
   for (let i = 0; i < n; i++) {
     const u = p[i * 3] * ux + p[i * 3 + 2] * uz;
     if (isWall) flat.push(u, p[i * 3 + 1]);
     else flat.push(p[i * 3], -p[i * 3 + 2] * Math.sign(ny));
-    u0 = Math.min(u0, u);
-    u1 = Math.max(u1, u);
+    if (u < u0) [u0, g0] = [u, g[i]];
+    if (u > u1) [u1, g1] = [u, g[i]];
     top = Math.max(top, p[i * 3 + 1]);
     low = Math.min(low, p[i * 3 + 1]);
   }
@@ -79,7 +86,7 @@ function addFace(p: number[], outer: number, holes: number[], y0: number, color:
   const base = mesh.count;
   for (let i = 0; i < n; i++)
     mesh.vertex(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], nx, ny, nz, c, s,
-      isWall ? flat[i * 2] - u0 : 0, isWall ? p[i * 3 + 1] - y0 : 0, isWall ? u1 - u0 : 0, isWall ? top - y0 : 0);
+      isWall ? flat[i * 2] - u0 : 0, isWall ? p[i * 3 + 1] - floor : 0, isWall ? u1 - u0 : 0, isWall ? top - floor : 0, g0, g1);
   const t = earcut(flat, holes);
   for (let i = 0; i < t.length; i += 3) {
     const [a, b, d] = [t[i], t[i + 1], t[i + 2]];

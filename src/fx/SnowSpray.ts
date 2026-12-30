@@ -11,6 +11,7 @@ export class SnowSpray {
   /** age, lifetime */
   private life = new Float32Array(MAX * 2);
   private next = 0;
+  private bank = 0;
   private debt = [0, 0, 0, 0];
 
   constructor(private vehicle: Vehicle) {
@@ -40,17 +41,23 @@ export class SnowSpray {
   update(dt: number): void {
     const { wheels, body } = this.vehicle;
     const v = body.linvel();
+    const emit = (x: number, y: number, z: number, power: number) => {
+      const n = this.next, r = () => Math.random() - 0.5;
+      this.next = (n + 1) % MAX;
+      this.pos.set([x + r() * 0.25, y + 0.06, z + r() * 0.25], n * 3);
+      this.vel.set([v.x * 0.35 + r() * 2.2, 0.6 + Math.random() * 1.8 * power + 0.3, v.z * 0.35 + r() * 2.2], n * 3);
+      this.life.set([0, 0.5 + Math.random() * 0.7], n * 2);
+    };
+    const { snow } = this.vehicle;
+    if (snow && snow.shoved > 0.03) // the nose ploughs a bank
+      for (this.bank += snow.shoved * 260 * dt; this.bank >= 1; this.bank--)
+        emit(snow.shovedAt.x + (Math.random() - 0.5) * 1.2, snow.shovedAt.y + 0.2, snow.shovedAt.z + (Math.random() - 0.5) * 1.2, 1 + snow.shoved);
     wheels.forEach((w, i) => {
       const power = w.grounded ? w.surface.spray * Math.min(Math.max(w.slipSpeed - 1.5, 0) / 9, 1) : 0;
       this.debt[i] += power * 110 * dt;
       while (this.debt[i] >= 1) {
         this.debt[i]--;
-        const n = this.next;
-        this.next = (n + 1) % MAX;
-        const r = () => Math.random() - 0.5;
-        this.pos.set([w.contact.x + r() * 0.25, w.contact.y + 0.06, w.contact.z + r() * 0.25], n * 3);
-        this.vel.set([v.x * 0.35 + r() * 2.2, 0.6 + Math.random() * 1.8 * power + 0.3, v.z * 0.35 + r() * 2.2], n * 3);
-        this.life.set([0, 0.5 + Math.random() * 0.7], n * 2);
+        emit(w.contact.x, w.contact.y, w.contact.z, power);
       }
     });
     for (let i = 0; i < MAX; i++) {

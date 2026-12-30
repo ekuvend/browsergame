@@ -4,6 +4,7 @@ import { PHYSICS } from '../config/game';
 import { SURFACES, type Surface } from '../config/surfaces';
 import { VEHICLE_GROUPS, WHEEL_RAY } from '../physics/PhysicsWorld';
 import { Drivetrain } from './Drivetrain';
+import { SnowContact, type SnowGround } from './snow';
 import { tyreForce, type TyreForce } from './tyre';
 import type { VehicleSpec } from './VehicleSpec';
 
@@ -37,6 +38,10 @@ export interface WheelState {
   contact: THREE.Vector3;
   normal: THREE.Vector3;
   surface: Surface;
+  /** Kerb or snow between the ground mesh and the tyre, m. */
+  lift: number;
+  /** Drag of the snow this wheel cuts, N. */
+  rut: number;
 }
 
 export type SurfaceQuery = (x: number, y: number, z: number) => Surface;
@@ -50,6 +55,8 @@ export class Vehicle {
   readonly body: RAPIER.RigidBody;
   readonly wheels: WheelState[];
   readonly drivetrain: Drivetrain;
+  /** Kerbs and deep snow; null on a plain test plate. */
+  readonly snow: SnowContact | null;
   readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
   /** Signed forward speed, m/s. */
@@ -72,6 +79,8 @@ export class Vehicle {
   private readonly restLength: number;
 
   // Scratch
+  private dt = PHYSICS.dt;
+  private touch = { lift: 0, slope: 0, soft: 0 };
   private v = new THREE.Vector3();
   private w = new THREE.Vector3();
   private expected = new THREE.Vector3();
@@ -83,7 +92,8 @@ export class Vehicle {
   private r = new THREE.Vector3();
   private tyre: TyreForce = { long: 0, lat: 0, stiffness: 0, slip: 0 };
 
-  constructor(private world: RAPIER.World, readonly spec: VehicleSpec, private surfaceAt: SurfaceQuery) {
+  constructor(private world: RAPIER.World, readonly spec: VehicleSpec, private surfaceAt: SurfaceQuery, ground?: SnowGround) {
+    this.snow = ground ? new SnowContact(ground, spec) : null;
     const { mass, body: b, suspension: s, wheel } = spec;
     const omega = 2 * Math.PI * s.frequency, corner = mass / 4;
     this.spring = omega * omega * corner;
@@ -113,7 +123,7 @@ export class Vehicle {
       front: front as boolean, side: side as number,
       mount: new THREE.Vector3((side as number) * spec.track / 2, mountY, front ? -spec.axleFront : spec.axleRear),
       compression: sag, grounded: false, load: 0, spin: 0, angle: 0, steer: 0, slip: 0, slipSpeed: 0,
-      contact: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), surface: SURFACES.packed as Surface,
+      contact: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), surface: SURFACES.packed as Surface, lift: 0, rut: 0,
     }));
     this.drivetrain = new Drivetrain(spec);
   }
@@ -170,6 +180,7 @@ export class Vehicle {
   /** Call right before the world step. */
   beforeStep(dt: number): void {
     const { spec, body, controls: c } = this;
+    this.dt = dt;
     const lv = body.linvel(), av = body.angvel();
     this.v.set(lv.x, lv.y, lv.z);
     this.w.set(av.x, av.y, av.z);
@@ -205,6 +216,12 @@ export class Vehicle {
     this.suspend(dt);
     this.drive(dt, brake);
 
+    if (this.snow && this.grounded) {
+      const on = this.wheels.filter((w) => w.grounded);
+      this.snow.floorY = on.reduce((s, w) => s + w.contact.y - w.lift, 0) / on.length;
+      this.snow.body(this.position, this.rotation, this.velocityAt, this.shove);
+    }
+
     const v = this.v.length();
     if (v > 0.1) this.push(this.f.copy(this.v).multiplyScalar(-0.5 * 1.29 * spec.drag * v), dt);
   }
@@ -227,27 +244,42 @@ export class Vehicle {
 
   private suspend(dt: number): void {
     const { spec, world } = this;
-    const reach = this.restLength + spec.wheel.radius;
+    const reach = this.restLength + spec.wheel.radius, { snow, touch } = this;
+    // Kerbs and packed snow stand above the ground mesh, so look a bit further.
+    const far = snow ? reach + 0.6 : reach;
     for (const w of this.wheels) {
       this.p.copy(w.mount).applyQuaternion(this.rotation).add(this.position);
       this.ray.origin = { x: this.p.x, y: this.p.y, z: this.p.z };
       this.ray.dir = { x: -this.up.x, y: -this.up.y, z: -this.up.z };
-      const hit = world.castRayAndGetNormal(this.ray, reach, false, undefined, WHEEL_RAY, undefined, this.body);
+      const hit = world.castRayAndGetNormal(this.ray, far, false, undefined, WHEEL_RAY, undefined, this.body);
       // A wall face is not ground.
       w.grounded = !!hit && hit.normal.y > 0.4;
+      touch.lift = touch.slope = touch.soft = 0;
+      if (hit && w.grounded && snow) {
+        const t = hit.timeOfImpact, d = this.ray.dir;
+        const x = this.p.x + d.x * t, y = this.p.y + d.y * t, z = this.p.z + d.z * t;
+        this.f.copy(this.fwd).applyAxisAngle(this.up, -w.steer);
+        snow.tyre(x, y, z, this.f.x, this.f.z, touch);
+        w.grounded = t - touch.lift < reach;
+      }
       if (!hit || !w.grounded) {
         w.compression = Math.max(0, w.compression - dt * 2);
-        w.load = 0;
+        w.load = w.lift = w.rut = 0;
         continue;
       }
-      w.compression = reach - hit.timeOfImpact;
+      const drop = hit.timeOfImpact - touch.lift;
+      w.lift = touch.lift;
+      w.compression = reach - drop;
       w.normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
-      w.contact.copy(this.p).addScaledVector(this.up, -hit.timeOfImpact);
+      if (touch.slope) w.normal.addScaledVector(this.f, -touch.slope).normalize();
+      w.contact.copy(this.p).addScaledVector(this.up, -drop);
       this.r.copy(w.contact).sub(this.position);
       const vn = this.pointVelocity(this.r).dot(w.normal);
       const bump = Math.max(0, w.compression - this.restLength * 0.8);
       w.load = this.spring * w.compression - this.damper * vn + this.spring * 6 * bump;
-      w.surface = this.surfaceAt(w.contact.x, w.contact.y, w.contact.z);
+      const ground = w.contact.y - w.lift;
+      w.surface = this.surfaceAt(w.contact.x, ground, w.contact.z);
+      w.rut = touch.soft > 0 ? snow!.rut(w.contact.x, ground, w.contact.z, spec.wheel.width) : 0;
     }
     for (const i of [0, 2]) {
       const [l, r] = [this.wheels[i], this.wheels[i + 1]];
@@ -303,7 +335,7 @@ export class Vehicle {
         reaction = t.long * R;
         soft = t.stiffness * R * R;
         const s = w.surface;
-        const roll = -clamp(vLong * 2, -1, 1) * s.roll * w.load - vLong * s.plough;
+        const roll = -clamp(vLong * 2, -1, 1) * s.roll * w.load - vLong * s.plough - clamp(vLong * 2, -1, 1) * w.rut;
         const latPlough = -vLat * s.plough;
         const force = this.f.multiplyScalar(t.long + roll).addScaledVector(this.p, t.lat + latPlough);
         // Side force acts a little above ground (roll centre): less body roll.
@@ -325,6 +357,15 @@ export class Vehicle {
   private pointVelocity(r: THREE.Vector3): THREE.Vector3 {
     return this.pv.crossVectors(this.w, r).add(this.v);
   }
+
+  private velocityAt = (r: THREE.Vector3): THREE.Vector3 => this.pointVelocity(r);
+  /** Snow may slow the car but never throw it back. */
+  private shove = (f: THREE.Vector3, at: THREE.Vector3): void => {
+    const speed = Math.hypot(this.v.x, this.v.z);
+    const most = (this.spec.mass * speed * 0.2) / this.dt;
+    const size = f.length();
+    this.pushAt(size > most ? f.multiplyScalar(most / size) : f, at, this.dt);
+  };
 
   private push(force: THREE.Vector3, dt: number): void {
     force.multiplyScalar(dt);

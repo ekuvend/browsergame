@@ -15,6 +15,9 @@ export interface Manifest {
   roofShapes: string[];
   propKinds: string[];
   barrierKinds: [name: string, height: number, thickness: number][];
+  markKinds: string[];
+  /** Triangles per arrow: forward, right, forward, right ... metres. */
+  arrowShapes: number[][];
   attribution: string[];
   names: string[];
   chunks: [number, number][];

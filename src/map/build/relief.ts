@@ -1,0 +1,137 @@
+import { RawChunk, XY, type Manifest } from '../format';
+import { BANK_SCALE, KERB_SCALE, LANE_SCALE, smooth, WALK_SCALE } from '../relief';
+import { lineField, polygonField, texelSize, type GroundFields } from './mask';
+
+/** Side of a ground detail tile, metres. */
+export const TILE = 16;
+const LANE_REACH = 2.55;
+/** Kerb height. Estonian streets use 12 to 15 cm. */
+const KERB = 0.13;
+/** Coarse grid for things that change slowly along the street. */
+const CELL = 1;
+const FAR = 9;
+
+export interface Relief {
+  data: Uint8Array<ArrayBuffer>;
+  /** 1 = this tile has kerbs or banks, row = south. */
+  tiles: Uint8Array<ArrayBuffer>;
+}
+
+/** Smooth random lumps, 0..1, one per metre of x and z. */
+function lumps(x: number, z: number): number {
+  const at = (i: number, j: number) => {
+    let h = Math.imul(i, 374761393) + Math.imul(j, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+    return ((h ^ (h >>> 14)) >>> 0) / 4294967296;
+  };
+  const i = Math.floor(x), j = Math.floor(z);
+  let a = x - i, b = z - j;
+  a = a * a * (3 - 2 * a);
+  b = b * b * (3 - 2 * b);
+  return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+}
+
+/** Lowers `out` to the distance from discs: 0 inside, 1 at `soft` metres outside. */
+function discs(xy: ArrayLike<number>, r: ArrayLike<number>, pick: number, n: number, soft: number): Float32Array {
+  const out = new Float32Array(n * n).fill(1);
+  for (let i = 0; i < r.length / 2; i++) {
+    const rad = r[i * 2 + pick] / 10;
+    if (!rad) continue;
+    const cx = xy[i * 2] * XY, cz = xy[i * 2 + 1] * XY, reach = rad + soft;
+    for (let j = Math.max(0, Math.ceil(cz - reach + 1)); j <= Math.min(n - 1, cz + reach + 1); j++)
+      for (let k = Math.max(0, Math.ceil(cx - reach + 1)); k <= Math.min(n - 1, cx + reach + 1); k++) {
+        const v = (Math.hypot(k - 1 - cx, j - 1 - cz) - rad) / soft;
+        if (v < out[j * n + k]) out[j * n + k] = Math.max(0, v);
+      }
+  }
+  return out;
+}
+
+/** Nearest kerb of streets and of lanes into yards, with the bank of that street. */
+function edges(raw: RawChunk, n: number) {
+  const street = new Float32Array(n * n).fill(FAR), lane = new Float32Array(n * n).fill(FAR);
+  const bank = new Float32Array(n * n), laneBank = new Float32Array(n * n);
+  const xy = raw.get('edge_xy'), attr = raw.get('edge_attr');
+  raw.parts('edge', (a, b, w) => {
+    const half = attr[w * 3] / 200, high = attr[w * 3 + 1] / 100, kerbed = attr[w * 3 + 2] > 0;
+    const best = kerbed ? street : lane, amp = kerbed ? bank : laneBank, reach = half + 6;
+    for (let i = a + 1; i < b; i++) {
+      const ax = xy[i * 2 - 2] * XY, az = xy[i * 2 - 1] * XY, bx = xy[i * 2] * XY, bz = xy[i * 2 + 1] * XY;
+      const dx = bx - ax, dz = bz - az, inv = 1 / (dx * dx + dz * dz || 1);
+      const x1 = Math.min(n - 1, Math.max(ax, bx) + reach + 1), z1 = Math.min(n - 1, Math.max(az, bz) + reach + 1);
+      for (let j = Math.max(0, Math.ceil(Math.min(az, bz) - reach + 1)); j <= z1; j++)
+        for (let k = Math.max(0, Math.ceil(Math.min(ax, bx) - reach + 1)); k <= x1; k++) {
+          const px = k - 1 - ax, pz = j - 1 - az, t = Math.min(1, Math.max(0, (px * dx + pz * dz) * inv));
+          const e = Math.hypot(px - t * dx, pz - t * dz) - half, o = j * n + k;
+          if (e < best[o]) {
+            best[o] = e;
+            amp[o] = high;
+          }
+        }
+    }
+  });
+  return { street, lane, bank, laneBank };
+}
+
+export function buildRelief(raw: RawChunk, m: Manifest, size: number, { road, pave, rail }: GroundFields): Relief {
+  const s = texelSize(size, m.chunkSize), count = size * size;
+  const data = new Uint8Array(count * 4);
+  const side = m.chunkSize / TILE, tiles = new Uint8Array(side * side);
+  for (let k = 0; k < count; k++) data[k * 4 + 2] = 255;
+  if (!road) return { data, tiles };
+
+  const walk = polygonField(raw, 'walk', size, s);
+  const lanes = lineField(raw, 'lane', size, s, LANE_REACH);
+  // One spare cell on every side, like the mask.
+  const n = m.chunkSize / CELL + 3;
+  const { street, lane, bank, laneBank } = edges(raw, n);
+  const rxy = raw.get('ramp_xy'), rr = raw.get('ramp_r');
+  const kerbCut = discs(rxy, rr, 0, n, 1.3), bankCut = discs(rxy, rr, 1, n, 1.4);
+
+  // Mix down to two coarse fields: kerb height and bank height, cuts included.
+  const kerbAt = new Float32Array(n * n), bankAt = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const drive = Math.min(1, Math.max(0, (lane[k] - 0.3) / 1.3));
+    const near = 1 - smooth(1.5, 5, street[k]);
+    kerbAt[k] = KERB * near * kerbCut[k] * drive;
+    bankAt[k] = street[k] < lane[k] + 1.5 ? bank[k] * bankCut[k] * drive : street[k] > 2 ? laneBank[k] * bankCut[k] : 0;
+  }
+  const ox = raw.cx * m.chunkSize, oz = raw.cz * m.chunkSize;
+  const mix = (f: Float32Array, u: number, v: number) => {
+    const i = Math.min(n - 2, Math.floor(u)), j = Math.min(n - 2, Math.floor(v)), a = u - i, b = v - j, o = j * n + i;
+    return (f[o] * (1 - a) + f[o + 1] * a) * (1 - b) + (f[o + n] * (1 - a) + f[o + n + 1] * a) * b;
+  };
+  for (let j = 0, k = 0; j < size; j++)
+    for (let i = 0; i < size; i++, k++) {
+      const o = k * 4;
+      if (lanes) data[o + 2] = Math.min(255, Math.round(Math.sqrt(lanes[k]) * LANE_SCALE));
+      const side_ = walk ? walk[k] : -FAR;
+      if (walk) data[o + 3] = Math.min(255, Math.max(0, Math.round(128 + side_ * WALK_SCALE)));
+      const d = -road[k];
+      if (d > 6.2 || d < -1.5) continue;
+      const x = (i - 0.5) * s, z = (j - 0.5) * s, u = x + 1, v = z + 1;
+      // Kerbs hold on under the pavement and fade out on grass behind it.
+      const kerb = mix(kerbAt, u, v);
+      if (kerb > 0.004) data[o + 1] = Math.round(kerb * KERB_SCALE);
+      let high = mix(bankAt, u, v);
+      if (rail) high *= smooth(4.5, 6.5, rail[k]);
+      if (high < 0.03) continue;
+      // Lots and squares are cleared right up to the lane.
+      if (pave && pave[k] > -0.5 && side_ < 0) high *= 0.25;
+      const wx = ox + x, wz = oz + z;
+      const slow = lumps(wx / 9, wz / 9) * 0.6 + lumps(wx / 3.7, wz / 3.7) * 0.4, lump = lumps(wx / 1.9, wz / 1.9);
+      data[o] = Math.min(255, Math.round(high * (0.45 + 0.95 * slow) * (0.8 + 0.4 * lump) * BANK_SCALE));
+    }
+
+  for (let k = 0; k < count; k++) {
+    if (!data[k * 4] && !data[k * 4 + 1]) continue;
+    // A step shows only next to the road edge; inside the road it has no height.
+    if (road[k] > 1) continue;
+    const i = k % size, j = (k - i) / size;
+    const c0 = Math.floor(Math.max(0, (i - 1.5) * s) / TILE), c1 = Math.floor(Math.min(m.chunkSize - 0.01, (i + 0.5) * s) / TILE);
+    const r0 = Math.floor(Math.max(0, (j - 1.5) * s) / TILE), r1 = Math.floor(Math.min(m.chunkSize - 0.01, (j + 0.5) * s) / TILE);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) tiles[r * side + c] = 1;
+  }
+  return { data, tiles };
+}

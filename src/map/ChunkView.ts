@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import type { PropAsset } from '../assets/props';
-import { createGroundMaterial } from '../render/materials/ground';
+import { DetailGrids, GROUND_ORDER, GroundDetail } from '../render/GroundDetail';
+import { createGroundMaterial, type GroundShared } from '../render/materials/ground';
 import type { BuiltChunk } from './build/chunk';
+import type { MarkData } from './build/marks';
 import type { MeshData } from './build/mesh';
+import { TILE } from './build/relief';
 import type { Manifest } from './format';
 
 const SKIRT = 4;
 const COARSE = 4;
+/** Road paint is thinner than a pixel past this. */
+const PAINT_RANGE = 260;
 
 /** Index buffers and grid positions shared by every chunk. */
 export class TerrainTopology {
@@ -15,7 +20,7 @@ export class TerrainTopology {
   /** Grid vertex under each skirt vertex, in ring order. */
   readonly rim: number[] = [];
 
-  constructor(readonly cells: number) {
+  constructor(readonly cells: number, private cellSize: number) {
     const n = cells + 1;
     for (let i = 0; i < cells; i++) this.rim.push(i);
     for (let i = 0; i < cells; i++) this.rim.push(i * n + cells);
@@ -25,11 +30,18 @@ export class TerrainTopology {
     this.coarse = this.index(COARSE);
   }
 
-  private index(step: number): THREE.BufferAttribute {
+  /** Full detail with a hole for every tile that is drawn finer. */
+  without(tiles: Uint8Array): THREE.BufferAttribute {
+    const per = TILE / this.cellSize, side = this.cells / per;
+    return this.index(1, (r, c) => tiles[Math.floor(r / per) * side + Math.floor(c / per)] > 0);
+  }
+
+  private index(step: number, skip?: (r: number, c: number) => boolean): THREE.BufferAttribute {
     const n = this.cells + 1, out: number[] = [];
     // Same diagonal as Rapier's height field, so wheels touch what you see.
     for (let r = 0; r < this.cells; r += step)
       for (let c = 0; c < this.cells; c += step) {
+        if (skip?.(r, c)) continue;
         const a = r * n + c, b = a + step, d = a + step * n, e = d + step;
         out.push(a, d, b, b, d, e);
       }
@@ -46,7 +58,9 @@ export class TerrainTopology {
 export interface ViewShared {
   manifest: Manifest;
   topology: TerrainTopology;
-  materials: { solid: THREE.Material; fence: THREE.Material };
+  detail: DetailGrids;
+  ground: GroundShared;
+  materials: { solid: THREE.Material; fence: THREE.Material; paint: THREE.Material };
   props: Record<string, PropAsset>;
 }
 
@@ -74,15 +88,51 @@ function terrainGeometry(chunk: BuiltChunk, { manifest: m, topology: t }: ViewSh
   return g;
 }
 
+/** Heights and slopes of the 4 m grid, for the vertex shader of fine tiles. */
+function gridTexture(h: Float32Array, m: Manifest): THREE.DataTexture {
+  const n = m.chunkSize / m.terrainCell + 1, w = n + 2, px = new Float32Array(n * n * 4);
+  for (let r = 0, k = 0; r < n; r++)
+    for (let c = 0; c < n; c++, k += 4) {
+      const o = (r + 1) * w + c + 1;
+      px[k] = h[o];
+      px[k + 1] = (h[o - 1] - h[o + 1]) / (2 * m.terrainCell);
+      px[k + 2] = (h[o - w] - h[o + w]) / (2 * m.terrainCell);
+    }
+  const t = new THREE.DataTexture(px, n, n, THREE.RGBAFormat, THREE.FloatType);
+  t.needsUpdate = true;
+  return t;
+}
+
 function structureGeometry(d: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 4, true));
   g.setAttribute('tint', new THREE.BufferAttribute(d.tint, 4, true));
   g.setAttribute('wall', new THREE.BufferAttribute(d.wall, 4));
+  g.setAttribute('foot', new THREE.BufferAttribute(d.foot, 2));
   g.setIndex(new THREE.BufferAttribute(d.index, 1));
   g.computeBoundingSphere();
   return g;
+}
+
+function paintGeometry(d: MarkData): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
+  g.setAttribute('stripe', new THREE.BufferAttribute(d.stripe, 4));
+  g.setAttribute('look', new THREE.BufferAttribute(d.look, 1));
+  g.setIndex(new THREE.BufferAttribute(d.index, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+function fieldTexture(data: Uint8Array<ArrayBuffer>, size: number, anisotropy: number): THREE.DataTexture {
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = anisotropy;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Three.js objects of one chunk. */
@@ -90,23 +140,33 @@ export class ChunkView {
   readonly group = new THREE.Group();
   private terrain: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private mask: THREE.DataTexture;
+  private relief: THREE.DataTexture;
+  private grid: THREE.DataTexture | null = null;
+  private raised: THREE.Material | null = null;
+  private detail: GroundDetail | null = null;
+  /** Own index with holes for the fine tiles, while there are any. */
+  private holed: THREE.BufferAttribute | null = null;
+  private paint: THREE.Mesh | null = null;
   private structures: THREE.Mesh[] = [];
   private props: { mesh: THREE.InstancedMesh; asset: PropAsset }[] = [];
 
-  constructor(chunk: BuiltChunk, private shared: ViewShared) {
+  constructor(private chunk: BuiltChunk, private shared: ViewShared) {
     const m = shared.manifest;
     this.group.position.set(chunk.cx * m.chunkSize, 0, chunk.cz * m.chunkSize);
 
-    this.mask = new THREE.DataTexture(chunk.mask, chunk.maskSize, chunk.maskSize, THREE.RGBAFormat);
-    this.mask.magFilter = THREE.LinearFilter;
-    this.mask.minFilter = THREE.LinearMipmapLinearFilter;
-    this.mask.generateMipmaps = true;
-    this.mask.anisotropy = 8;
-    this.mask.needsUpdate = true;
+    this.mask = fieldTexture(chunk.mask, chunk.maskSize, 4);
+    this.relief = fieldTexture(chunk.relief, chunk.maskSize, 2);
     // The pixels live on in SurfaceSampler; the texture object can forget them.
-    this.terrain = new THREE.Mesh(terrainGeometry(chunk, shared), createGroundMaterial(this.mask, chunk.maskSize, m.chunkSize));
+    this.terrain = new THREE.Mesh(terrainGeometry(chunk, shared), this.material(false));
     this.terrain.receiveShadow = true;
+    this.terrain.renderOrder = GROUND_ORDER;
     this.group.add(this.terrain);
+
+    if (chunk.marks.index.length) {
+      this.paint = new THREE.Mesh(paintGeometry(chunk.marks), shared.materials.paint);
+      this.paint.receiveShadow = true;
+      this.group.add(this.paint);
+    }
 
     for (const [data, material] of [[chunk.solid, shared.materials.solid], [chunk.fence, shared.materials.fence]] as const) {
       if (!data.index.length) continue;
@@ -117,16 +177,18 @@ export class ChunkView {
     }
 
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3(), s = new THREE.Vector3();
+    const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     m.propKinds.forEach((kind, k) => {
       const asset = shared.props[kind], from = chunk.propStart[k], to = chunk.propStart[k + 1];
       if (!asset || from === to) return;
       const mesh = new THREE.InstancedMesh(asset.geometry, asset.material, to - from);
       for (let i = from; i < to; i++) {
-        const [x, y, z, scale] = chunk.props.subarray(i * 4, i * 4 + 4);
-        const size = asset.radius > 0.2 ? scale : 1; // trees vary, poles do not
-        q.setFromAxisAngle(up, scale * 97);
+        const [x, y, z, scale, yaw] = chunk.props.subarray(i * 5, i * 5 + 5);
+        const size = asset.sized ? scale : 1; // trees vary, poles do not
+        q.setFromAxisAngle(up, yaw);
         mesh.setMatrixAt(i - from, matrix.compose(p.set(x, y, z), q, s.set(size, size, size)));
+        // Signals keep their phase (1 or 2 hundredths) where trees keep size.
+        if (asset.phased) mesh.setColorAt(i - from, c.setRGB(scale > 0.015 ? 1 : 0, 0, 0));
       }
       mesh.computeBoundingSphere();
       this.props.push({ mesh, asset });
@@ -136,11 +198,66 @@ export class ChunkView {
     this.group.traverse((o) => (o.matrixAutoUpdate = false));
   }
 
+  private material(raised: boolean): THREE.MeshStandardMaterial {
+    return createGroundMaterial({ mask: this.mask, relief: this.relief, grid: this.grid ?? this.mask },
+      this.shared.ground, this.chunk.maskSize, this.shared.manifest.chunkSize, raised);
+  }
+
+  /** Picks the finely drawn tiles around the car (chunk-local x, z). */
+  setFocus(x: number, z: number): void {
+    const { detail, manifest: m, topology } = this.shared, size = m.chunkSize;
+    const d = Math.hypot(Math.max(-x, 0, x - size), Math.max(-z, 0, z - size));
+    if (d >= detail.reach) return this.dropDetail();
+    if (!this.detail) {
+      this.grid ??= gridTexture(this.chunk.heights, m);
+      this.raised ??= this.material(true);
+      this.detail = new GroundDetail(detail, this.chunk.detailTiles, size, this.raised, this.terrain.geometry.boundingSphere!, this.group);
+    }
+    const tiles = this.detail.update(x, z);
+    if (!tiles) return;
+    // A fresh attribute each time: the old one is freed with its geometry slot.
+    this.useIndex(topology.without(tiles));
+  }
+
+  private useIndex(next: THREE.BufferAttribute | null): void {
+    const g = this.terrain.geometry, old = this.holed;
+    this.holed = next;
+    if (next && old && old.array.length >= next.array.length) {
+      // Reuse the GPU buffer when it is large enough.
+      (old.array as Uint16Array).set(next.array as Uint16Array);
+      old.needsUpdate = true;
+      this.holed = old;
+      g.setDrawRange(0, next.count);
+      g.setIndex(old);
+      return;
+    }
+    if (next) {
+      const room = new THREE.BufferAttribute(new Uint16Array(this.shared.topology.fine.count), 1).setUsage(THREE.DynamicDrawUsage);
+      (room.array as Uint16Array).set(next.array as Uint16Array);
+      this.holed = room;
+      g.setDrawRange(0, next.count);
+      g.setIndex(room);
+    } else {
+      g.setDrawRange(0, Infinity);
+      g.setIndex(this.shared.topology.fine);
+    }
+  }
+
+  private dropDetail(): void {
+    if (!this.detail) return;
+    this.detail.dispose();
+    this.detail = null;
+    this.useIndex(null);
+  }
+
   /** Detail by distance (metres from the camera to the chunk box). */
   setDistance(d: number): void {
     const near = d < 260;
-    const index = d < 380 ? this.shared.topology.fine : this.shared.topology.coarse;
-    if (this.terrain.geometry.index !== index) this.terrain.geometry.setIndex(index);
+    if (!this.holed) {
+      const index = d < 380 ? this.shared.topology.fine : this.shared.topology.coarse;
+      if (this.terrain.geometry.index !== index) this.terrain.geometry.setIndex(index);
+    }
+    if (this.paint) this.paint.visible = d < PAINT_RANGE;
     this.structures.forEach((s) => (s.castShadow = near));
     for (const { mesh, asset } of this.props) {
       mesh.visible = d < asset.range;
@@ -149,11 +266,16 @@ export class ChunkView {
   }
 
   dispose(): void {
+    this.dropDetail();
     this.group.removeFromParent();
     this.terrain.geometry.setIndex(null); // shared index must survive
     this.terrain.geometry.dispose();
     this.terrain.material.dispose();
+    this.raised?.dispose();
     this.mask.dispose();
+    this.relief.dispose();
+    this.grid?.dispose();
+    this.paint?.geometry.dispose();
     this.structures.forEach((s) => s.geometry.dispose());
     this.props.forEach(({ mesh }) => mesh.dispose());
   }

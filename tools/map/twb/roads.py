@@ -29,6 +29,7 @@ class Way:
     xy: np.ndarray = field(default=None, repr=False)
     z: np.ndarray = field(default=None, repr=False)
     parapet: np.ndarray = field(default=None, repr=False)  # per point: 1 left, 2 right
+    surveyed: bool = False  # width comes from a survey, not from the class
 
     @property
     def cut(self):
@@ -153,7 +154,7 @@ def fit_widths(ways, paths, buildings):
 
         ds = dist(wt)
         ds = ds[ds > 2.2]  # nearer means the walk crosses here
-        if len(ds):
+        if len(ds) and not w.surveyed:
             w.width = min(w.width, max(2 * (np.median(ds) - 1.1), full * 0.65))
         if not w.covered:
             w.width = min(w.width, max(2 * (np.percentile(dist(bt), 25) - 0.4), 3.0))
@@ -407,3 +408,37 @@ def deck_bands(ways, ground=None, gap=None):
             if low[k] or low[k + 1]:
                 out.append(shapely.buffer(shapely.linestrings(w.xy[k:k + 2]), w.width / 2 + 0.6, cap_style="flat"))
     return np.array(out)
+
+
+def surveyed_widths(ways, lines, widths):
+    """Takes carriageway widths from the topographic database where its line runs along ours."""
+    ok = widths >= 2.5
+    lines, widths = lines[ok], widths[ok]
+    tree = shapely.STRtree(lines)
+    hits = 0
+    for w in ways:
+        if w.cls == "rail" or w.width > 0 or w.line.length < 3:
+            continue
+        n = max(3, int(w.line.length / 10))
+        t = np.linspace(0.08, 0.92, n)
+        p = shapely.line_interpolate_point(w.line, t, normalized=True)
+        q = shapely.line_interpolate_point(w.line, t + 0.01, normalized=True)
+        d = shapely.get_coordinates(q) - shapely.get_coordinates(p)
+        found = []
+        for k in range(n):
+            near = tree.query(p[k], predicate="dwithin", distance=4.0)
+            best = None
+            for i in near:
+                s = lines[i].project(p[k])
+                a, b = (shapely.get_coordinates(lines[i].interpolate(max(0, s + e)))[0] for e in (-1, 1))
+                c = abs(np.dot(b - a, d[k])) / max(np.hypot(*(b - a)) * np.hypot(*d[k]), 1e-6)
+                gap = lines[i].distance(p[k])
+                if c > 0.93 and gap < (2.5 if w.oneway else 4.0) and (best is None or gap < best[0]):
+                    best = gap, widths[i]
+            if best:
+                found.append(best[1])
+        if len(found) * 2 >= n:
+            w.width = -float(np.clip(np.median(found), 2.8, 24))
+            w.surveyed = True
+            hits += 1
+    return hits

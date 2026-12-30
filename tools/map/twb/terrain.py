@@ -90,6 +90,25 @@ class Terrain:
                                         (np.asarray(x, float) - self.x0) / TERRAIN_CELL],
                                order=1, mode="nearest")
 
+    def along(self, rings):
+        """Ground at every ring point, raised where the ground bulges above the
+        straight line to the next point. Windows are placed from this."""
+        c = np.concatenate(rings)
+        n = np.array([len(r) for r in rings])
+        start = np.repeat(np.cumsum(n) - n, n)
+        nxt = np.arange(len(c)) + 1
+        nxt = np.where(nxt - start >= np.repeat(n, n), start, nxt)
+        g = self.sample(*c.T)
+        far = np.nonzero(np.hypot(*(c[nxt] - c).T) > 3)[0]
+        t = np.linspace(0, 1, 9)[1:-1]
+        a, b = c[far], c[nxt[far]]
+        p = a[:, None] * (1 - t[:, None]) + b[:, None] * t[:, None]
+        bulge = (self.sample(p[..., 0], p[..., 1]) - g[far, None] * (1 - t) - g[nxt[far], None] * t).max(1)
+        up = np.zeros(len(c))
+        np.maximum.at(up, far, bulge)
+        np.maximum.at(up, nxt[far], bulge)
+        return g + up
+
     def chunk(self, region, cx, cz):
         """(N+3)^2 heights, row = south, one extra ring for normals."""
         r, c = (cz - region.cz[0]) * N, (cx - region.cx[0]) * N

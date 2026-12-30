@@ -13,11 +13,13 @@ from twb import buildings as bl
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
+from twb import street as st
 from twb import surfaces as sf
 from twb.chunkio import pack_rings, pack_xy, write_chunk
 from twb.config import CHUNK, CRS, E0, N0, OUT, OVERTURE_RELEASE, TERRAIN_CELL, Region, chunk_box
 from twb.dem import copernicus_ground, landboard_ground
-from twb.sources import THEMES, fetch_overture, load_overture
+from twb.paint import KINDS, STREET, Paint, arrow_table, height_on
+from twb.sources import THEMES, fetch_overture, load_etak_roads, load_overture
 from twb.terrain import Terrain
 
 T0 = time.time()
@@ -38,6 +40,16 @@ def log(msg):
 
 def zq(v):
     return np.clip(np.rint((np.asarray(v, float) - Z_BASE) * Z_SCALE), 0, 65535).astype("u2")
+
+
+def floor_level(terrain, geom):
+    """Ground floor of a house on a slope: near its highest side, where the street door is."""
+    return float(np.percentile(terrain.sample(*shapely.get_coordinates(shapely.segmentize(geom, 3.0)).T), 85))
+
+
+def paint_look(way):
+    """How much paint shows through the snow, percent. Salted roads show most."""
+    return {"trunk": 95, "primary": 95, "secondary": 90, "tertiary": 65}.get(way.cls, 40)
 
 
 def main(name):
@@ -64,6 +76,9 @@ def main(name):
         blds = lod2.merge(lod2.load_cached(town, region.bounds(margin=50)), blds, dem.sample, log)
 
     ways, paths = rd.load_ways(data["segment"])
+    if region.elevation == "landboard":
+        n = rd.surveyed_widths(ways, *load_etak_roads(wide)[:2])
+        log(f"  surveyed width for {n} of {len(ways)} ways")
     bl.indoor_tunnels(blds, ways)
     rd.fit_widths(ways, paths, [b["geom"] for b in blds if b["base"] < 3])
     ways = rd.split_over_cuts(ways)
@@ -78,20 +93,30 @@ def main(name):
     boxes = np.array([shapely.box(*chunk_box(cx, cz, SDF_PAD)) for cx, cz in tiles])
     road = sf.carriageway(ways, rd.junctions(ways), boxes)
     pave = sf.paved(data["infrastructure"], data["land_use"], paths, boxes)
-    log("surfaces")
     walls = np.array([b["geom"] for b in blds if b["base"] < 3])
+    lots = np.array([r.geom for r in data["infrastructure"].itertuples()
+                     if r.class_ == "parking" and r.geom.geom_type.endswith("Polygon")])
+    walk = st.sidewalks(ways, paths, walls, lots, road, boxes)
+    pave = shapely.union(pave, walk)
+    banks = st.bank_heights(ways, walls)
+    ramps = st.ramps(data["infrastructure"], ways, paths)
+    ramp_tree = shapely.STRtree(shapely.points(ramps[:, :2]))
+    log(f"surfaces, sidewalks {shapely.area(shapely.intersection(walk, [shapely.box(*chunk_box(*t)) for t in tiles])).sum() / 1e6:.2f} km2, {len(ramps)} kerb ramps")
+    paint = Paint(region, ways, data["infrastructure"], log)
+    signals = st.Signals(data["infrastructure"], ways, paint, road, walls, log)
     own = [shapely.box(*chunk_box(cx, cz)) for cx, cz in tiles]
     cut = shapely.area(shapely.intersection(road, own))
     bt = shapely.STRtree(walls)
     i, j = bt.query(road, predicate="intersects")
     inside = shapely.area(shapely.intersection(shapely.intersection(road[i], np.array(own)[i]), walls[j])).sum()
     log(f"  audit: road {cut.sum() / 1e6:.2f} km2, {inside / cut.sum():.2%} of it under building walls")
-    props = pr.load_props(data["land"], data["infrastructure"], road, rd.deck_bands(ways), water, region.bounds())
+    props = pr.load_props(data["land"], data["infrastructure"], road, rd.deck_bands(ways), water, region.bounds(),
+                          ways, signals.poles)
     barriers = pr.load_barriers(data["infrastructure"], road,
                                 rd.deck_bands(ways, terrain.sample, 3.0), paths)
     log(f"props {len(props)}, barriers {len(barriers)}")
 
-    layers = {"road": road, "pave": pave,
+    layers = {"road": road, "pave": pave, "walk": walk,
               "sea": sf.clip_all([g for g, s in water if s], boxes),
               "ice": sf.clip_all([g for g, s in water if not s], boxes)}
     seg = data["segment"]
@@ -114,6 +139,15 @@ def main(name):
     way_lines = np.array([w.line for w in ways if w.cls != "rail"])
     way_list = [w for w in ways if w.cls != "rail"]
     way_tree = shapely.STRtree(way_lines)
+    street = [i for i, w in enumerate(way_list) if not w.deck and w.cls not in ("track", "pedestrian", "unknown")]
+    street_tree = shapely.STRtree(way_lines[street])
+    lane_paths = np.array(paint.lane_paths())
+    lane_tree = shapely.STRtree(lane_paths)
+    bin_m, bin_a = {}, {}
+    for mark in paint.lines:
+        bin_m.setdefault(at(*mark[0].mean(0)), []).append(mark)
+    for a in paint.arrows:
+        bin_a.setdefault(at(a[0], a[1]), []).append(a)
     bar_lines = np.array([shapely.linestrings(c) for _, c in barriers])
     bar_tree = shapely.STRtree(bar_lines)
 
@@ -144,6 +178,8 @@ def main(name):
         lows = [min(b["z0"], float(terrain.sample(*shapely.get_coordinates(b["geom"]).T).min())) - 0.6 for b in solid]
         xy, z, S["lod_n"], S["lod_faces"], S["lod_kind"] = lod2.pack(solid, lows)
         S["lod_xy"] = pack_xy(np.concatenate(xy), cx, cz, CHUNK) if xy else np.zeros(0, "i2")
+        S["lod_g"] = zq(terrain.along(xy)) if xy else np.zeros(0, "u2")
+        S["lod_floor"] = zq([floor_level(terrain, b["geom"]) for b in solid])
         S["lod_z"] = zq(np.concatenate(z)) if z else np.zeros(0, "u2")
 
         rings, per, attr = [], [], []
@@ -159,14 +195,17 @@ def main(name):
             lo = float(z.min()) - 0.6 if b["base"] <= 0.1 else ground + b["base"]
             attr += [*zq([lo, ground + b["h"], b["rh"] + Z_BASE]), b["roof"] | b["kind"] << 8]
         S["bld_xy"], S["bld_n"] = pack_rings(rings, cx, cz, CHUNK)
+        S["bld_g"] = zq(terrain.along(rings)) if rings else np.zeros(0, "u2")
+        S["bld_floor"] = zq([floor_level(terrain, b["geom"]) for b in here if not b.get("faces")])
         S["bld_rings"] = np.array(per, "u1")
         S["bld_attr"] = np.array(attr, "u2")  # wall bottom, top, roof height, roof|kind<<8
 
-        ps = np.array(bin_p.get((cx, cz), [])).reshape(-1, 4)
+        ps = np.array(bin_p.get((cx, cz), [])).reshape(-1, 5)
         S["prop_xy"] = pack_xy(ps[:, :2], cx, cz, CHUNK)
         S["prop_z"] = zq(terrain.sample(ps[:, 0], ps[:, 1]))
         S["prop_kind"] = ps[:, 2].astype("u1")
-        S["prop_scale"] = (ps[:, 3] * 100).astype("u1")
+        S["prop_scale"] = np.rint(ps[:, 3] * 100).astype("u1")
+        S["prop_yaw"] = np.rint(ps[:, 4] / (2 * np.pi) * 256).astype(int).astype("u1")
 
         lines, kinds, zs = [], [], []
         for i in bar_tree.query(box, predicate="intersects"):
@@ -187,7 +226,7 @@ def main(name):
         S["deck_w"] = np.array([w.width * 100 for w in ds], "u2")
         S["deck_kind"] = np.array([int(w.cls == "rail") for w in ds], "u1")
 
-        lines, attr = [], []
+        lines, attr, per_way = [], [], []
         for i in way_tree.query(box, predicate="intersects"):
             w = way_list[i]
             for g in shapely.get_parts(w.line.intersection(box)):
@@ -195,8 +234,39 @@ def main(name):
                     lines.append(shapely.get_coordinates(g))
                     n = names.setdefault(w.name, len(names) + 1) if w.name else 0
                     attr += [n, rd.CLASSES.index(w.cls), int(w.width * 100), int(w.oneway)]
+                    per_way.append(round(banks[id(w)] * 100))
         S["way_xy"], S["way_n"] = pack_rings(lines, cx, cz, CHUNK)
         S["way_attr"] = np.array(attr, "u2")  # name index (0 = none), class, width cm, one-way
+
+        S["way_bank"] = np.array(per_way, "u1")  # snow bank beside it, cm
+
+        near = boxes[t]  # reaches past the chunk, like the polygons
+        lines = [shapely.get_coordinates(g) for i in lane_tree.query(near, predicate="intersects")
+                 for g in shapely.get_parts(lane_paths[i].intersection(near)) if g.geom_type == "LineString"]
+        S["lane_xy"], S["lane_n"] = pack_rings(lines, cx, cz, CHUNK)
+        lines, tops = [], []
+        for i in street_tree.query(near, predicate="intersects"):
+            for g in shapely.get_parts(shapely.intersection(way_lines[street[i]], near)):
+                if g.geom_type == "LineString" and g.length > 0.1:
+                    w = way_list[street[i]]
+                    lines.append(shapely.get_coordinates(g))
+                    tops += [int(w.width * 100), round(banks[id(w)] * 100), int(w.cls in STREET)]
+        S["edge_xy"], S["edge_n"] = pack_rings(lines, cx, cz, CHUNK)
+        S["edge_attr"] = np.array(tops, "u2")  # width cm, bank cm, 1 = street with kerbs
+        r = ramps[ramp_tree.query(shapely.buffer(near, 4), predicate="intersects")]
+        S["ramp_xy"] = pack_xy(r[:, :2], cx, cz, CHUNK)
+        S["ramp_r"] = np.rint(r[:, 2:] * 10).astype("u1").ravel()  # kerb and bank radius, dm
+
+        marks = bin_m.get((cx, cz), [])
+        S["mark_xy"], S["mark_n"] = pack_rings([m[0] for m in marks], cx, cz, CHUNK)
+        S["mark_z"] = zq(np.concatenate([height_on(m[5], m[0], terrain) for m in marks])) if marks else np.zeros(0, "u2")
+        S["mark_attr"] = np.array([[KINDS.index(k), round(w * 100), round(d * 100), round(g * 100),
+                                    paint_look(way), int(way.deck)] for _, k, w, d, g, way in marks], "u2").ravel()
+        arr = bin_a.get((cx, cz), [])
+        S["arrow_xy"] = pack_xy(np.array([a[:2] for a in arr]).reshape(-1, 2), cx, cz, CHUNK)
+        S["arrow_z"] = zq(np.array([height_on(a[5], [a[:2]], terrain)[0] for a in arr])) if arr else np.zeros(0, "u2")
+        S["arrow_attr"] = np.array([[a[3], a[4], int(a[2] / (2 * np.pi) * 65536) % 65536, int(a[5].deck)]
+                                    for a in arr], "u2").ravel()
 
         f = out / f"{cx}_{cz}.bin"
         total += write_chunk(f, S, {"cx": cx, "cz": cz})
@@ -212,10 +282,12 @@ def main(name):
         "regions": [{"id": region.id, "title": region.title, "cx": region.cx, "cz": region.cz}],
         "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS,
         "propKinds": pr.PROPS,
+        "markKinds": KINDS, "arrowShapes": arrow_table(),
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],
         "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation, "lod2": region.lod2},
         "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation],
-                        *(["Building 3D model data 2026: Republic of Estonia Land and Spatial Development Board"] if region.lod2 else [])],
+                        *(["Building 3D model data 2026: Republic of Estonia Land and Spatial Development Board"] if region.lod2 else []),
+                        *(["Road widths and markings measured from topographic data and orthophoto 2026: Republic of Estonia Land and Spatial Development Board"] if region.elevation == "landboard" else [])],
         "names": [""] + list(names),
         "chunks": chunks,
     }
