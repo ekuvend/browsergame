@@ -20,7 +20,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] M3 sound and gearbox: the sound is the 325i's, the ratios are carried over from it and not confirmed by a source
 - [ ] Better own figures for people. The fallback is plain
 - [ ] Traffic: overtaking, buses and trams, lane choice by turn arrows
-- [ ] People: stops, doors, dogs, bags; wait at the light of signalled crossings
+- [ ] People: stops, doors, dogs, bags
 
 ## Testing
 
@@ -38,6 +38,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [x] House walls from the map: material, colour and floor count where known (2 827 materials, 7 154 floor counts), after a similar neighbour for 6 710 more (tests, pictures)
 - [x] Roof colours of 14 046 houses measured in the orthophoto; clay tiles and sheet metal show where snow slides off
 - [x] Brick walls, church windows, windowless old stone (Linnahall, town wall towers), workshop windows, attic windows, rooms behind lit panes
+- [x] People wait for the red light of the cars before they cross at signals (tests)
 - [x] Exhaust clouds, breath of people, smoke from chimneys
 - [x] M3 drives by M3 numbers: 0-100 and top speed near the published ones on summer grip (test)
 - [x] Rohu underpass can be driven: 4 blocked spots to 0 (street check)

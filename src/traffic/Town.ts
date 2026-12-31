@@ -8,6 +8,7 @@ import { People, type Threat, type Walker } from './People';
 import { PeopleView } from './PeopleView';
 import type { Hazard } from './Traffic';
 import { Traffic } from './Traffic';
+import { mayWalk } from './signals';
 import { TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
 
@@ -41,7 +42,8 @@ export class Town {
     this.traffic.hazards = [this.player];
     this.bodies = new TrafficBodies(physics, this.traffic, world.fleet, () => {});
     this.cars = new TrafficView(this.traffic, this.bodies, world.fleet, world.night, scene);
-    this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, onHit });
+    this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, onHit,
+      lights: (ax, az, bx, bz) => mayWalk(world.clock.value, world.streets.lamps(), ax, az, bx, bz) });
     this.folk = new PeopleView(this.people, plainPeople(), world.night, scene);
     loadPeople(baseUrl + PACK).then((models) => {
       if (!models) return;

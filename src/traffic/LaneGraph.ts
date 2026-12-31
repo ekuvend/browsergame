@@ -42,6 +42,11 @@ export class LaneGraph {
   private chunks = new Map<string, { x: number; z: number; lanes: LaneData; signals: SignalSpot[] }>();
   private dirty = false;
 
+  /** All traffic lights of the loaded chunks. */
+  *lamps(): Iterable<SignalSpot> {
+    for (const c of this.chunks.values()) yield* c.signals;
+  }
+
   add(key: string, x: number, z: number, lanes: LaneData, signals: SignalSpot[]): void {
     this.chunks.set(key, { x, z, lanes, signals });
     this.dirty = true;

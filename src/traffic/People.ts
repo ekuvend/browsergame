@@ -38,6 +38,8 @@ export interface PeopleOptions {
   ground: (x: number, z: number) => number;
   /** True when nothing solid stands between two points. */
   clear: (ax: number, az: number, bx: number, bz: number) => boolean;
+  /** Do the lights let people over here? */
+  lights?: (ax: number, az: number, bx: number, bz: number) => boolean;
   onHit?: (w: Walker, speed: number) => void;
 }
 
@@ -154,7 +156,7 @@ export class People {
       want = 0;
       if (w.timer < 0) {
         w.timer = 0.4;
-        if (this.roadClear(w, tx, tz, threats)) w.pace = 'cross';
+        if ((this.options.lights?.(w.x, w.z, tx, tz) ?? true) && this.roadClear(w, tx, tz, threats)) w.pace = 'cross';
       }
     } else if (w.pace === 'cross') want = Math.max(1.5, w.brisk * 1.1);
     else if (w.pace === 'run') {

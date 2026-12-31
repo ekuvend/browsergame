@@ -7,6 +7,7 @@
 - Churches have pointed windows; Linnahall and the towers of the town wall are plain stone; workshops have a band of panes
 - Windows stop at the eaves, gables get attic windows. Lit panes show a room or a shop inside
 - The car drives as the M3 it looks like: 210 kW, 1,490 kg with driver, lower and stiffer, held at 250 km/h
+- People wait at traffic lights until the cars are held
 - Exhausts steam in the cold, people breathe out clouds, chimneys smoke
 - Fixed: the street under the railway at Rohu was blocked by a jagged slope
 - Other drivers: they keep lanes and distance, stop at red, give way, brake for you and for people, sound the horn, and crash if you ram them

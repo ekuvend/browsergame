@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SurfaceSampler } from '../src/map/SurfaceSampler';
 import { People, type Threat } from '../src/traffic/People';
+import { CYCLE, lightAt, mayWalk } from '../src/traffic/signals';
 import { loadChunk, manifest } from './helpers';
 
 const S = manifest.chunkSize;
@@ -64,5 +65,27 @@ describe('people', () => {
     };
     expect(run(10, true)).toBe(false);
     expect(run(14, false)).toBe(true);
+  });
+});
+
+describe('people at the lights', () => {
+  // Cars go north past (0, 0); people cross from west to east.
+  const lamp = { x: 6, z: 2, goX: 0, goZ: -1, phase: 0 };
+  it('walk only while the cars are held long enough', () => {
+    for (let t = 0; t < CYCLE; t += 0.5) {
+      const go = mayWalk(t, [lamp], -5, 0, 5, 0);
+      if (go) for (let k = 0; k < 6; k += 0.5) expect(lightAt(t + k, 0)).toBe('red');
+    }
+    expect(mayWalk(22, [lamp], -5, 0, 5, 0)).toBe(true);
+    expect(mayWalk(5, [lamp], -5, 0, 5, 0)).toBe(false);
+  });
+  it('do not mind lights of cars that go their way, or none', () => {
+    expect(mayWalk(5, [lamp], 0, 5, 0, -5)).toBe(true);
+    expect(mayWalk(5, [], -5, 0, 5, 0)).toBe(true);
+  });
+  it('get a turn on every crossing up to the widest', () => {
+    let turns = 0;
+    for (let t = 0; t < CYCLE; t += 0.4) turns += +mayWalk(t, [lamp], -9.5, 0, 9.5, 0);
+    expect(turns).toBeGreaterThan(8);
   });
 });
