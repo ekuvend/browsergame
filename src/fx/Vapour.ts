@@ -120,9 +120,9 @@ export class Vapour {
     for (const w of walkers) {
       if (w.pace === 'down' || !near(w.x, w.z, MEN)) continue;
       const beat = w.pace === 'run' ? 1.1 : 3.1, t = (this.clock + w.dice * 40) % beat;
-      if (t > 0.45 || Math.random() > 14 * dt) continue; // breathing out
+      if (t > 0.45 || Math.random() > 20 * dt) continue; // breathing out
       const s = Math.sin(w.yaw), k = -Math.cos(w.yaw);
-      this.puff(w.x + s * 0.15, w.y + 1.56, w.z + k * 0.15, s * (w.speed * 0.8 + 0.9), -0.12, k * (w.speed * 0.8 + 0.9), 1.0 + Math.random() * 0.6, 0.035, 0.24, 0.26);
+      this.puff(w.x + s * 0.15, w.y + 1.56, w.z + k * 0.15, s * (w.speed * 0.8 + 0.9), -0.12, k * (w.speed * 0.8 + 0.9), 1.0 + Math.random() * 0.6, 0.04, 0.27, 0.42);
     }
     if (this.next === before) return;
     for (const name of ['born', 'move', 'look']) this.mesh.geometry.attributes[name].needsUpdate = true;
