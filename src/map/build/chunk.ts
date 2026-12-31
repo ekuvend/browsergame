@@ -29,6 +29,8 @@ export interface BuiltChunk {
   /** x, y, z, scale, yaw per prop; grouped by kind through propStart. */
   props: Float32Array<ArrayBuffer>;
   propStart: number[];
+  /** Chimneys that smoke: x, y, z. */
+  smoke: Float32Array<ArrayBuffer>;
   /** Parked cars, see parked.ts. */
   cars: Float32Array<ArrayBuffer>;
   /** Where cars drive and people walk, see lanes.ts. */
@@ -87,7 +89,7 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   return {
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
-    solid: solid.build(), fence: fence.build(), collider,
+    smoke: new Float32Array(solid.smoke), solid: solid.build(), fence: fence.build(), collider,
     ...props, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
   };
 }
@@ -96,6 +98,6 @@ export function transferables(c: BuiltChunk): ArrayBuffer[] {
   const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.foot.buffer, d.index.buffer];
   return [c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
-    c.collider.indices.buffer, c.props.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
+    c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
     c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer];
 }

@@ -18,7 +18,7 @@ a browser, save it, run again. Its pages:
 | 1 m heights | [p664](https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html) | `.cache/<sheet>_dtm_1m.tif` |
 | 3D buildings | [p837](https://geoportaal.maaruum.ee/eng/spatial-data/geo3d/download-3d-data-p837.html) | `.cache/lod2-<town>-gdb.zip` |
 | Topographic data, transport (SHP) | page 618 of the same site | `.cache/etak-transport.zip` |
-| 10 cm orthophoto of towns, only for `measure.py` | [p662](https://geoportaal.maaruum.ee/eng/spatial-data/orthophotos/download-orthophotos-p662.html) | `.cache/ortho/<sheet>.tif`, for example `588542.tif` |
+| 10 cm orthophoto of towns, only for `measure.py` and `measure_roofs.py` | [p662](https://geoportaal.maaruum.ee/eng/spatial-data/orthophotos/download-orthophotos-p662.html) | `.cache/ortho/<sheet>.tif`, for example `588542.tif` |
 
 ## Road paint
 
@@ -27,4 +27,16 @@ so a normal build needs no photos. To measure again, get the photo sheets (1.3 G
 
 ```bash
 python measure.py kesklinn
+```
+
+## Looks of houses
+
+`twb/looks.py` gathers what is known about each house: wall material, wall colour and
+floors from Overture (OpenStreetMap), roof colour from the orthophoto. Houses without a
+known wall take the material of a similar house within 160 m.
+`data/<region>-roofs.npz` holds the measured roof colours, so a normal build needs no photos.
+With the photo sheets in the cache, measure again (5 s) with:
+
+```bash
+python measure_roofs.py kesklinn
 ```

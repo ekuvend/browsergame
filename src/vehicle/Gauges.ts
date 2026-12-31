@@ -43,8 +43,9 @@ export class Gauges {
       c.font = '12px sans-serif';
       c.fillText(unit, x, 150);
     };
-    dial(146, 240, 40, 'km/h');
-    dial(366, 7, 1, '1/min x 1000', 6.5);
+    const { dials, engine } = this.vehicle.spec;
+    dial(146, dials.speed, 40, 'km/h');
+    dial(366, dials.rpm, 1, '1/min x 1000', Math.floor(engine.redline / 500) / 2);
   }
 
   update(night: number): void {
@@ -54,7 +55,7 @@ export class Gauges {
     this.last = key;
     const c = this.ctx;
     c.drawImage(this.face, 0, 0);
-    for (const [x, f] of [[146, speed / 240], [366, rpm / 7]]) {
+    for (const [x, f] of [[146, speed / v.spec.dials.speed], [366, rpm / v.spec.dials.rpm]]) {
       const a = angle(Math.min(1, f));
       c.strokeStyle = '#ff5a1f';
       c.lineWidth = 4;

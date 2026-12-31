@@ -7,6 +7,7 @@ import { DebugPanel } from '../debug/DebugPanel';
 import { Clods } from '../fx/Clods';
 import { SnowSpray } from '../fx/SnowSpray';
 import { TyreTracks } from '../fx/TyreTracks';
+import { Vapour } from '../fx/Vapour';
 import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
 import { World } from '../map/World';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -16,7 +17,7 @@ import { RearView } from '../render/RearView';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Town } from '../traffic/Town';
 import { Hud } from '../ui/Hud';
-import { E36 } from '../vehicle/specs/e36';
+import { M3 } from '../vehicle/specs/m3';
 import { Vehicle } from '../vehicle/Vehicle';
 import { VehicleView } from '../vehicle/VehicleView';
 import { WIPE_MODES } from '../vehicle/Windscreen';
@@ -40,6 +41,7 @@ export class Game {
   private hud!: Hud;
   private debug!: DebugPanel;
   private tracks!: TyreTracks;
+  private vapour!: Vapour;
   private device!: InputDevice;
   private governor!: QualityGovernor;
   private view!: VehicleView;
@@ -71,7 +73,7 @@ export class Game {
     this.hud = new Hud(this.ui, this.world.manifest.attribution);
     this.hud.loading('Clearing the snow…');
 
-    this.vehicle = new Vehicle(this.physics.world, E36, this.world.surfaceAt, this.world);
+    this.vehicle = new Vehicle(this.physics.world, M3, this.world.surfaceAt, this.world);
     const view = (this.view = new VehicleView(this.vehicle, this.world.night));
     await view.load(baseUrl);
     const clods = new Clods(this.vehicle, this.world.night, this.world.height);
@@ -79,13 +81,14 @@ export class Game {
       view.screen.splat(x, y, size);
       this.sound.tick(size);
     };
-    this.rear = new RearView(E36, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
+    this.rear = new RearView(M3, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
     view.cockpit.add(this.rear.group);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
     const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night));
     this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
     const spray = new SnowSpray(this.vehicle, env.air, this.world.night);
-    this.scene.add(view.group, this.tracks.mesh, spray.points, clods.mesh);
+    this.vapour = new Vapour(this.vehicle, env.air, this.world.night);
+    this.scene.add(view.group, this.vapour.mesh, this.tracks.mesh, spray.points, clods.mesh);
     const { paint, chrome, rim, headlight, glass } = view.materials;
     env.polish([paint, chrome, rim, headlight, glass]);
     if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post);
@@ -111,6 +114,7 @@ export class Game {
         spray.trail(run, this.town.traffic.drivers);
         spray.update(run);
         clods.update(run);
+        this.vapour.update(run, this.town.traffic.drivers, this.town.people.walkers);
         env.setFocus(this.vehicle.position);
         this.town.update(run, env.now.night);
         this.sound.near(this.town.traffic.drivers, this.camera);
@@ -233,6 +237,7 @@ export class Game {
       v.place(wait.x, Number.isNaN(wait.y) ? this.world.height(wait.x, wait.z) : wait.y, wait.z, wait.heading);
       this.chase.snap();
       this.view.clean();
+      this.vapour.clear();
       this.town.reset();
       this.pendingSpawn = null;
       this.loop.paused = false;

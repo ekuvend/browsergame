@@ -1,4 +1,4 @@
-import { ROOF_SNOW } from './buildings';
+import { ROOF_SNOW } from './looks';
 import { MeshBuilder, STYLE, type Rgb } from './mesh';
 import { dice } from './room';
 
@@ -57,6 +57,7 @@ export function chimneys(mesh: MeshBuilder, p: number[], outer: number, nx: numb
     const x = ax + dx * t + (nx / h) * 0.55, z = az + dz * t + (nz / h) * 0.55, top = y + 0.75 + 0.5 * dice(ax, az, 23);
     block(mesh, x, z, dx / len, dz / len, big, 0.27, y - 1.4, top, BRICK, false);
     block(mesh, x, z, dx / len, dz / len, big + 0.06, 0.33, top, top + 0.10, TIN);
+    if (dice(ax + i, az, 24) < 0.24) mesh.smoke.push(x, top + 0.1, z);
   }
 }
 
@@ -122,4 +123,34 @@ export function dressWall(mesh: MeshBuilder, w: Wall, color: Rgb, style: number)
         block(mesh, sx, sz, w.ux, w.uz, 0.03, 0.52, y, y + 1.02, shade);
       }
     }
+}
+
+/** How wide a wall is at height y. `flat` holds u, y of its outline. */
+export function widthAt(flat: number[], outer: number, y: number): number {
+  const cut: number[] = [];
+  for (let i = 0, j = outer - 1; i < outer; j = i++) {
+    const a = flat[j * 2 + 1], b = flat[i * 2 + 1];
+    if (a > y !== b > y) cut.push(flat[j * 2] + ((flat[i * 2] - flat[j * 2]) * (y - a)) / (b - a));
+  }
+  cut.sort((a, b) => a - b);
+  let sum = 0;
+  for (let i = 0; i + 1 < cut.length; i += 2) sum += cut[i + 1] - cut[i];
+  return sum;
+}
+
+/** Attic windows in the gable, below its tip. */
+export function gableWindows(mesh: MeshBuilder, flat: number[], outer: number, eave: number, top: number, p: number[], ux: number, uz: number, nx: number, nz: number): void {
+  let mid = 0, n = 0;
+  for (let i = 0; i < outer; i++) if (flat[i * 2 + 1] > top - 0.1) (mid += flat[i * 2]), n++;
+  mid /= n;
+  const ox = p[0] - ux * flat[0] + nx * 0.03, oz = p[2] - uz * flat[0] + nz * 0.03, seed = 3 + 5 * dice(p[0], p[2], 51);
+  for (let y = eave + 1.25; y < top - 1.4; y += 2.8) {
+    const wide = widthAt(flat, outer, y + 0.8), count = wide > 9 ? 3 : wide > 5 ? 2 : wide > 2 ? 1 : 0;
+    for (let i = 0; i < count; i++) {
+      const u = mid + (i - (count - 1) / 2) * 2.3, half = 0.42, high = 0.62;
+      const at = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => mesh.vertex(ox + ux * (u + a * (half + 0.1)), y + b * (high + 0.1), oz + uz * (u + a * (half + 0.1)), nx, 0, nz, [seed * 20, 0, 0], STYLE.pane, a * (half + 0.1), b * (high + 0.1), half, high));
+      mesh.tri(at[0], at[1], at[2]);
+      mesh.tri(at[0], at[2], at[3]);
+    }
+  }
 }

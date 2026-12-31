@@ -4,6 +4,7 @@ import pandas as pd
 import shapely
 
 from .lod2 import cut_passage
+from .looks import look_of
 
 ROOFS = ["flat", "gabled", "hipped", "pyramidal", "skillion", "round"]
 ROOF_ALIAS = {"half_hipped": "hipped", "mansard": "hipped", "gambrel": "gabled",
@@ -46,6 +47,7 @@ def load_buildings(bld, parts):
     def add(r, kind, geom, parent=None):
         if r.is_underground:
             return
+        look = look_of(r, parent)
         h = _height(r, kind)
         lo = _num(r.min_height)
         if lo is None:
@@ -72,7 +74,7 @@ def load_buildings(bld, parts):
                 span = e.min()
                 top = rh or min(span * (0.9 if shape == "pyramidal" else 0.42), h * 0.5)
                 top = float(np.clip(top, 0.3, max(h - lo - 0.3, 0.3)))
-            out.append(dict(geom=g, h=h, base=min(lo, h - 0.3), roof=ROOFS.index(shape), rh=top, kind=kind))
+            out.append(dict(geom=g, h=h, base=min(lo, h - 0.3), roof=ROOFS.index(shape), rh=top, kind=kind, look=look))
 
     for r in bld.itertuples():
         kind = KIND_OF.get(r.class_, KIND_OF.get(r.subtype, 0))

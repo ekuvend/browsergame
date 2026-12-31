@@ -13,6 +13,9 @@ export interface Manifest {
   roadClasses: string[];
   buildingKinds: string[];
   roofShapes: string[];
+  /** Names behind the first bytes of *_look. */
+  wallKinds?: string[];
+  roofing?: string[];
   propKinds: string[];
   barrierKinds: [name: string, height: number, thickness: number][];
   markKinds: string[];

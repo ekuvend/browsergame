@@ -104,6 +104,11 @@ the maker's name in the credits from the first public day, not at the end.
 (CC BY-NC-SA 4.0) and a pack of 20 figures (CC BY 4.0). Licences read from the files. Both have
 hints of coming from other games, so they are stand-ins until models of clear origin turn up. The owner chose to keep them in the repo for now. See [CREDITS](CREDITS.md).
 
+**M3 numbers.** 286 hp at 7000 rpm, 320 Nm at 3600, 1460 kg, 0-100 in 6.0 s, five gears
+([auto-data.net](https://www.auto-data.net/en/bmw-m3-coupe-e36-3.0i-286hp-9879)); 210 kW
+([BMW Group Classic](https://www.bmwgroup-classic.com/en/models/bmw-classics/product-description-page.ad-463-7.bmw-m3-coupe-e36-286-hp.html)).
+No page found gave the ratios, so the 325i ones stay. Springs, dampers and bars are own estimates.
+
 ## Winter grip
 
 Search summaries give about 0.4 for winter tyres on packed snow

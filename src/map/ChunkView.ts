@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PropAsset } from '../assets/props';
 import { DetailGrids, GROUND_ORDER, GroundDetail } from '../render/GroundDetail';
+import { smokeMesh } from '../fx/ChimneySmoke';
 import type { NightLights } from '../render/NightLights';
 import { createGroundMaterial, type GroundShared } from '../render/materials/ground';
 import type { BuiltChunk } from './build/chunk';
@@ -13,6 +14,7 @@ const SKIRT = 4;
 const COARSE = 4;
 /** Road paint is thinner than a pixel past this. */
 const PAINT_RANGE = 260;
+const SMOKE_RANGE = 520;
 
 /** Index buffers and grid positions shared by every chunk. */
 export class TerrainTopology {
@@ -64,7 +66,7 @@ export interface ViewShared {
   richGround: boolean;
   night: NightLights;
   anisotropy: number;
-  materials: { solid: THREE.Material; fence: THREE.Material; paint: THREE.Material };
+  materials: { solid: THREE.Material; fence: THREE.Material; paint: THREE.Material; smoke: THREE.Material };
   props: Record<string, PropAsset>;
 }
 
@@ -152,6 +154,7 @@ export class ChunkView {
   private holed: THREE.BufferAttribute | null = null;
   private paint: THREE.Mesh | null = null;
   private structures: THREE.Mesh[] = [];
+  private smoke: THREE.Mesh | null = null;
   private props: { mesh: THREE.InstancedMesh; asset: PropAsset }[] = [];
 
   constructor(private chunk: BuiltChunk, private shared: ViewShared) {
@@ -179,6 +182,8 @@ export class ChunkView {
       this.structures.push(mesh);
       this.group.add(mesh);
     }
+
+    if (chunk.smoke.length) this.group.add((this.smoke = smokeMesh(chunk.smoke, shared.materials.smoke)));
 
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
@@ -262,6 +267,7 @@ export class ChunkView {
       if (this.terrain.geometry.index !== index) this.terrain.geometry.setIndex(index);
     }
     if (this.paint) this.paint.visible = d < PAINT_RANGE;
+    if (this.smoke) this.smoke.visible = d < SMOKE_RANGE;
     this.structures.forEach((s) => (s.castShadow = near));
     for (const { mesh, asset } of this.props) {
       mesh.visible = d < asset.range;
@@ -280,6 +286,7 @@ export class ChunkView {
     this.relief.dispose();
     this.grid?.dispose();
     this.paint?.geometry.dispose();
+    this.smoke?.geometry.dispose();
     this.structures.forEach((s) => s.geometry.dispose());
     this.props.forEach(({ mesh }) => mesh.dispose());
   }

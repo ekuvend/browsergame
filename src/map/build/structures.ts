@@ -1,5 +1,5 @@
 import { RawChunk, XY, type Manifest } from '../format';
-import { ROOF_SNOW } from './buildings';
+import { ROOF_SNOW } from './looks';
 import { ColliderBuilder, MeshBuilder, STYLE, type Rgb } from './mesh';
 
 const BARRIER_LOOK: Record<string, [Rgb, number]> = {

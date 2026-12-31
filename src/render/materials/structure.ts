@@ -13,16 +13,26 @@ const FACADE = /* glsl */ `
   float px = max(fwidth(u), fwidth(v)) + 1e-4, crisp = 1.0 - smoothstep(0.05, 0.22, px);
   float soil = mix(vFoot.x, vFoot.y, clamp(u / len, 0.0, 1.0)), above = v - soil;
   bool timber = ${is('timber')}, panel = ${is('panel')}, office = ${is('office')};
-  bool homes = ${is('homes')} || timber || panel;
-  bool wallLike = homes || office || ${is('hall')} || ${is('stone')};
+  bool brick = ${is('brick')}, church = ${is('church')};
+  bool homes = ${is('homes')} || timber || panel || brick;
+  // Dressed limestone is grey, plaster and burnt brick are not.
+  bool grey = vTint.r - vTint.b < 0.10;
+  bool wallLike = homes || office || church || ${is('hall')} || ${is('stone')};
   vec4 stain = texture2D(uNoise, vec2(u, v) / 11.0 + vSeed), rough_ = texture2D(uNoise, vec2(u, v) / 1.7);
   if (wallLike) {
     col *= 0.88 + 0.20 * stain.r;
     col *= 1.0 + (rough_.g - 0.5) * 0.10 * crisp;
     if (${is('hall')}) col *= 0.90 + 0.10 * mix(0.5, smoothstep(0.25, 0.4, abs(fract(u * 3.0) - 0.5)), crisp);
-    if (${is('stone')}) {
+    if (${is('stone')} || (church || brick) && grey) {
       vec2 b = vec2(u / 0.9 + 0.5 * floor(mod(v / 0.42, 2.0)), v / 0.42), e = abs(fract(b) - 0.5);
       col *= mix(0.93, 0.84 + 0.16 * h21(floor(b)), crisp) * (1.0 - 0.22 * crisp * max(smoothstep(0.47, 0.49, e.x), smoothstep(0.44, 0.48, e.y)));
+    }
+    if (brick && !grey) {
+      vec2 b = vec2(u / 0.26 + 0.5 * floor(mod(v / 0.077, 2.0)), v / 0.077), e = abs(fract(b) - 0.5);
+      float close = 1.0 - smoothstep(0.012, 0.05, px);
+      col *= mix(0.94, 0.78 + 0.34 * h21(floor(b)), close);
+      col = mix(col, vec3(0.33, 0.31, 0.29), 0.55 * close * max(smoothstep(0.455, 0.475, e.x), smoothstep(0.40, 0.44, e.y)));
+      col *= 0.90 + 0.2 * stain.a;
     }
     if (timber) {
       float b = fract(v / 0.17);
@@ -34,7 +44,7 @@ const FACADE = /* glsl */ `
   if ((homes || office) && len > 1.5) {
     const float BASE = 0.55;                    // plinth, metres above the ground floor
     float top = high - 0.35;
-    float floors = max(1.0, floor((top - BASE) / (panel ? 2.75 : 3.05)));
+    float floors = vFloors > 0.0 ? vFloors : max(1.0, floor((top - BASE) / (panel ? 2.75 : 3.05)));
     float fh = max((top - BASE) / floors, 1.9);
     float cols = max(1.0, floor(len / (office ? 2.2 : panel ? 3.2 : 2.8))), cw = len / cols;
     vec2 cell = vec2(u / cw, (v - BASE) / fh), id = floor(cell);
@@ -66,7 +76,7 @@ const FACADE = /* glsl */ `
     }
     if (homes && !timber && !panel) {
       col = mix(col, col * 1.22, band(v, BASE + fh - 0.10, BASE + fh + 0.10, px) * step(1.5, floors) * 0.8);
-      col = mix(col, col * 1.18, step(high - 0.36, v));
+      col = mix(col, col * 1.18, band(v, high - 0.36, high, px));
       col *= 1.0 - 0.35 * band(v, high - 0.46, high - 0.36, px);
     }
 
@@ -84,6 +94,7 @@ const FACADE = /* glsl */ `
     bars = mix(box(a, pane, px) * (office ? 1.0 : 0.88), bars, crisp) * open;
     vec3 frameCol = office ? vec3(0.09, 0.10, 0.11) : fract(vSeed * 5.3) > 0.35 ? vec3(0.60, 0.60, 0.58) : vec3(0.17, 0.12, 0.09);
     float lit = step(mix(0.86, 0.52, uNight), h21(id * 1.7 + 11.0));
+    if (shop) lit = step(mix(0.45, 0.30, uNight), fract(vSeed * 23.3)); // a shop lights all its windows
     vec3 eye = normalize(vViewPosition), n = normalize(vNormal);
     float graze = pow(1.0 - clamp(abs(dot(eye, n)), 0.0, 1.0), 3.0);
     vec3 inside = mix(vec3(0.028, 0.034, 0.044), vec3(0.10, 0.10, 0.095), dice * step(0.4, dice) * step(-0.1, at.y) * (shop || office ? 0.25 : 1.0));  // curtains
@@ -98,6 +109,43 @@ const FACADE = /* glsl */ `
     float far = 1.0 - crisp;
     gGlow = bars * mix(lit, mix(0.14, 0.48, uNight), far * 0.5) * lamp * (shop ? 0.9 : 0.62) * (0.85 + 0.2 * rough_.r);
     if (shop) gGlow += bars * lamp * 0.05 * smoothstep(-size.y, size.y, at.y);
+    #ifdef STANDARD
+    // Behind a lit pane near the car lies a room: follow the look into a box.
+    if (bars * lit * crisp > 0.01) {
+      vec3 nw = normalize((vec4(n, 0.0) * viewMatrix).xyz), look = normalize(vNightAt - cameraPosition);
+      vec3 ray = vec3(dot(look, vec3(nw.z, 0.0, -nw.x)), look.y, max(-dot(look, nw), 0.02));
+      vec3 room = vec3(cw * 0.5, fh * 0.5, shop ? 6.0 : 3.6), o = vec3(at.x, at.y + (0.56 - 0.5) * fh, 0.0);
+      vec3 into = vec3(ray.x > 0.0 ? max(ray.x, 1e-4) : min(ray.x, -1e-4), ray.y > 0.0 ? max(ray.y, 1e-4) : min(ray.y, -1e-4), ray.z);
+      vec3 far3 = (vec3(sign(into.xy) * room.xy, room.z) - o) / into;
+      float hit = min(far3.x, min(far3.y, far3.z)); vec3 q = o + ray * hit;
+      float depth = q.z / room.z;
+      vec3 paper = mix(vec3(0.80, 0.72, 0.58), mix(vec3(0.62, 0.72, 0.66), vec3(0.80, 0.60, 0.50), step(0.75, dice)), step(0.45, dice)), c = paper;
+      if (hit == far3.y) c = ray.y > 0.0 ? vec3(0.95, 0.93, 0.88) : vec3(0.34, 0.24, 0.16);
+      else if (hit == far3.z || shop) {
+        vec2 w = hit == far3.z ? q.xy : vec2(q.z, q.y);
+        if (shop) {
+          // Shelves as high as a hand reaches; every shop sells things of its own colours.
+          float shelf = fract(w.y / 0.42), item = h21(floor(vec2(w.x / 0.17, w.y / 0.42)) + id);
+          vec3 hue = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + fract(vSeed * 31.0) + 0.16 * item));
+          vec3 thing = mix(vec3(0.62, 0.58, 0.52), hue, 0.45) * (0.45 + 0.55 * fract(item * 7.0));
+          if (w.y < 0.42 && fract(w.x / 2.3 + 0.2) < 0.84) c = shelf < 0.10 ? vec3(0.55) : shelf < 0.45 + 0.45 * fract(item * 13.0) ? thing : vec3(0.42, 0.38, 0.33);
+        } else {
+          // A cupboard, a picture
+          float x = w.x - (dice - 0.5) * cw * 0.5;
+          if (abs(x) < 0.55 && w.y < 0.25) c = vec3(0.30, 0.19, 0.11);
+          else if (box(abs(vec2(x + 0.9 * sign(dice - 0.6), w.y - 0.25)), vec2(0.28, 0.2), px) > 0.5) c = vec3(0.24, 0.30, 0.36);
+        }
+      }
+      // One lamp under the ceiling
+      float d = distance(q, vec3(0.0, room.y - 0.5, room.z * 0.5));
+      float shade = 0.35 + 1.5 / (0.8 + d * d * (shop ? 0.10 : 0.45));
+      c = c * c * shade * (0.75 + 0.25 * (1.0 - depth));
+      bool drawn = !shop && !office && fract(dice * 17.0) < 0.38;                      // curtains drawn
+      if (!drawn && !shop && !office) c = mix(c, lamp * 0.75, step(size.x * 0.72, a.x) * (0.8 + 0.2 * sin(at.x * 60.0)));  // or pulled aside
+      if (!drawn) gGlow = mix(gGlow, bars * lit * c * lamp * mix(0.22, 0.75, uNight) * (shop ? 1.25 : 1.0), crisp);
+      else gGlow *= 0.75 + 0.2 * sin(at.x * 38.0 + dice * 9.0);
+    }
+    #endif
     // Snow on the sill
     float ledge = band(at.y, -size.y - 0.11, -size.y - 0.03, px) * (1.0 - smoothstep(size.x + 0.10, size.x + 0.10 + px, a.x)) * open;
     if (!office) col = mix(col, vec3(0.78, 0.83, 0.90), ledge * 0.9 * crisp);
@@ -115,6 +163,47 @@ const FACADE = /* glsl */ `
       gGlow += light * lamp * 0.4;
     }
   }
+  if (${is('hall')} && len > 9.0 && high > 4.2 && vSeed > 0.35) {
+    // Workshops get their daylight from a band of panes below the roof.
+    float cw = len / floor(len / 6.0), x = abs(fract(u / cw) - 0.5) * cw, tall = min(1.5, high * 0.2);
+    float band_ = band(v, high - 0.7 - tall, high - 0.7, px) * (1.0 - smoothstep(cw * 0.42, cw * 0.42 + px, x));
+    vec2 e = abs(fract(vec2(u / 0.9, (v - high) / (tall * 0.5))) - 0.5);
+    float pane = band_ * (1.0 - crisp * max(smoothstep(0.455, 0.475, e.x), smoothstep(0.45, 0.47, e.y)));
+    float lit = step(0.62, h21(vec2(floor(u / cw), 3.0)));
+    col = mix(col, vec3(0.16, 0.17, 0.18), band_);
+    col = mix(col, vec3(0.05, 0.06, 0.07), pane);
+    gGloss = pane * 0.9;
+    gGlow = pane * lit * mix(0.10, 0.34, uNight) * vec3(0.86, 0.95, 1.0) * 0.5;
+  }
+  if (church && len > 3.6 && high > 5.5) {
+    // Pointed windows with leaded glass between shallow buttresses.
+    float bays = max(1.0, floor(len / 5.4)), cw = len / bays, id = floor(u / cw), x = abs(u / cw - id - 0.5) * cw;
+    float foot = max(1.9, high * 0.20), tip = min(high * 0.84, foot + 9.0), wide = clamp(cw * 0.16, 0.38, 0.95), arch = tip - wide * 2.1;
+    float half_ = wide * (1.0 - pow(clamp((v - arch) / (tip - arch), 0.0, 1.0), 1.7));
+    float mid = mix(vFoot.x, vFoot.y, (id + 0.5) / bays), open = step(mid + 1.2, foot) * band(v, foot, tip, px);
+    float trim = open * (1.0 - smoothstep(half_ + 0.24, half_ + 0.24 + px, x)) * step(0.02, half_);
+    float glass = open * (1.0 - smoothstep(half_, half_ + px, x)) * step(0.02, half_);
+    col *= 1.0 - 0.16 * smoothstep(cw * 0.5 - 0.42 - px, cw * 0.5 - 0.42, x) * step(1.5, bays);
+    col = mix(col, col * 1.28 + 0.02, trim * 0.8);
+    vec2 lead = abs(fract(vec2(x / 0.32, v / 0.45)) - 0.5);
+    float bars = max(smoothstep(0.44, 0.48, max(lead.x, lead.y)) * crisp, (1.0 - smoothstep(0.05, 0.05 + px, x)));
+    col = mix(col, mix(vec3(0.035, 0.042, 0.055), vec3(0.10, 0.10, 0.10), bars), glass);
+    gGloss = glass * (1.0 - bars) * 0.8;
+    gGlow = glass * (1.0 - bars) * vec3(1.0, 0.66, 0.34) * 0.16 * uNight;
+    float ledge = band(v, foot - 0.10, foot + 0.02, px) * (1.0 - smoothstep(wide + 0.15, wide + 0.15 + px, x)) * step(mid + 1.2, foot);
+    col = mix(col, vec3(0.78, 0.83, 0.90), ledge * 0.9 * crisp);
+  }
+  if (${is('pane')}) {
+    // A single window: u, v from its middle, len and high are half its size.
+    vec2 a = abs(vec2(u, v)), size = vec2(len, high);
+    float glass = box(a, size, px), bars = box(a, size - 0.05, px) * (1.0 - (1.0 - smoothstep(0.02, 0.02 + px, a.x)) * crisp);
+    float lit = step(mix(0.9, 0.6, uNight), fract(vTint.r * 41.7));
+    col = mix(vec3(0.60, 0.59, 0.56), vec3(0.42, 0.41, 0.39), glass);
+    col = mix(col, vec3(0.03, 0.036, 0.046), bars);
+    gGloss = bars;
+    gGlow = bars * lit * mix(0.14, 0.45, uNight) * vec3(1.0, 0.72, 0.42) * 0.6;
+    col = mix(col, vec3(0.78, 0.83, 0.90), band(v, -high - 0.09, -high - 0.01, px) * crisp);
+  }
   if (wallLike) {
     // Splash dirt and a crust of drifted snow where the wall meets the ground.
     col *= 0.72 + 0.28 * smoothstep(0.0, 1.1, above + 0.4 * stain.a);
@@ -125,6 +214,29 @@ const FACADE = /* glsl */ `
   if (${is('snow')}) {
     vec4 t = texture2D(uNoise, vPlan / 7.0);
     col *= 0.93 + 0.10 * t.r + 0.04 * t.a;
+  }
+  if (${is('roof')}) {
+    // u along the eaves, v down the slope, len = how flat, high = tiles or sheet metal.
+    vec4 t = texture2D(uNoise, vPlan / 7.0), w = texture2D(uNoise, vec2(u / 3.1, v / 13.0)), g = texture2D(uNoise, vec2(u, v) / 1.3);
+    float steep = 1.0 - len, near = 1.0 - smoothstep(0.04, 0.16, px), row, seam;
+    if (high > 0.5) {
+      vec2 b = vec2(u / 0.24, v / 0.36);
+      float roll = abs(fract(b.x) - 0.5) * 2.0;
+      row = 1.0 - smoothstep(0.0, 0.22, fract(-b.y));
+      col *= mix(1.0, (0.72 + 0.45 * roll) * (1.0 - 0.45 * row) * (0.80 + 0.4 * h21(floor(b))), near);
+    } else {
+      seam = 1.0 - smoothstep(0.03, 0.03 + px, abs(fract(u / 0.62) - 0.5) * 0.62);
+      row = seam * 0.7;
+      col *= (1.0 - 0.35 * seam * near) * (0.86 + 0.28 * t.a);
+    }
+    col *= 0.80 + 0.35 * t.g;
+    // Snow slides off steep roofs in tongues and thins out where the attic is warm.
+    float hold = t.r * 0.42 + w.r * 0.40 + w.a * 0.18 + (g.g - 0.5) * 0.10 * near;
+    float bare = smoothstep(0.0, 0.10, hold - (1.02 - 1.35 * smoothstep(0.02, 0.62, steep)));
+    float thin = smoothstep(0.0, 0.30, hold - (0.98 - 1.35 * smoothstep(0.02, 0.62, steep)) + 0.16);
+    vec3 cover = vec3(0.79, 0.845, 0.915) * (0.92 + 0.12 * t.r) * (1.0 - 0.16 * row * near * smoothstep(0.08, 0.3, steep));
+    cover = mix(cover, mix(cover, col, 0.35), thin);
+    col = mix(cover, col, bare);
   }
   if (${is('road')}) {
     // Bridge deck: u across from the middle, len = half width. Salted, like the streets below.
@@ -143,15 +255,15 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
       attribute vec4 tint; attribute vec4 wall; attribute vec2 foot;
-      varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vSeed;`)
+      varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vFloors; flat varying float vSeed;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vTint = tint.rgb; vStyle = floor(tint.a * 255.0 + 0.5); vWall = wall; vFoot = foot;
+      vTint = tint.rgb; vFloors = floor((tint.a * 255.0 + 0.5) / 16.0); vStyle = floor(tint.a * 255.0 + 0.5 - vFloors * 16.0); vWall = wall; vFoot = foot;
       vPlan = (modelMatrix * vec4(position, 1.0)).xz;
       vSeed = fract(wall.z * 7.31 + wall.w * 3.17);`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
       uniform sampler2D uNoise;
-      varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vSeed;
+      varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vFloors; flat varying float vSeed;
       vec3 gGlow; float gGloss; uniform float uNight;
       float h21(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + vSeed); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.7); }
       float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }

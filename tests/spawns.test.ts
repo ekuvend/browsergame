@@ -4,7 +4,7 @@ import { PHYSICS, SPAWNS } from '../src/config/game';
 import { SurfaceSampler } from '../src/map/SurfaceSampler';
 import type { BuiltChunk } from '../src/map/build/chunk';
 import { ChunkCollider } from '../src/physics/ChunkCollider';
-import { E36 } from '../src/vehicle/specs/e36';
+import { M3 } from '../src/vehicle/specs/m3';
 import { Vehicle } from '../src/vehicle/Vehicle';
 import { loadChunk, manifest } from './helpers';
 
@@ -23,7 +23,7 @@ function scene(x: number, z: number) {
       new ChunkCollider(world, c, manifest);
     }
   world.step();
-  const car = new Vehicle(world, E36, (px, _y, pz) => {
+  const car = new Vehicle(world, M3, (px, _y, pz) => {
     const cx = Math.floor(px / S), cz = Math.floor(pz / S);
     return chunks.get(`${cx},${cz}`)!.s.at(px - cx * S, pz - cz * S, px, pz);
   });

@@ -10,6 +10,7 @@ import numpy as np
 import shapely
 
 from twb import buildings as bl
+from twb import looks as lk
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -81,6 +82,8 @@ def main(name):
 
     for town in region.lod2:
         blds = lod2.merge(lod2.load_cached(town, region.bounds(margin=50)), blds, dem.sample, log)
+
+    lk.finish(blds, region.id, log)
 
     ways, paths = rd.load_ways(data["segment"])
     if region.elevation == "landboard":
@@ -186,6 +189,7 @@ def main(name):
         xy, z, S["lod_n"], S["lod_faces"], S["lod_kind"] = lod2.pack(solid, lows)
         S["lod_xy"] = pack_xy(np.concatenate(xy), cx, cz, CHUNK) if xy else np.zeros(0, "i2")
         S["lod_g"] = zq(terrain.along(xy)) if xy else np.zeros(0, "u2")
+        S["lod_look"] = lk.pack(solid)
         S["lod_floor"] = zq([floor_level(terrain, b["geom"]) for b in solid])
         S["lod_z"] = zq(np.concatenate(z)) if z else np.zeros(0, "u2")
 
@@ -204,6 +208,7 @@ def main(name):
         S["bld_xy"], S["bld_n"] = pack_rings(rings, cx, cz, CHUNK)
         S["bld_g"] = zq(terrain.along(rings)) if rings else np.zeros(0, "u2")
         S["bld_floor"] = zq([floor_level(terrain, b["geom"]) for b in here if not b.get("faces")])
+        S["bld_look"] = lk.pack([b for b in here if not b.get("faces")])
         S["bld_rings"] = np.array(per, "u1")
         S["bld_attr"] = np.array(attr, "u2")  # wall bottom, top, roof height, roof|kind<<8
 
@@ -290,7 +295,7 @@ def main(name):
         "chunkSize": CHUNK, "terrainCell": TERRAIN_CELL,
         "heightBase": Z_BASE, "heightScale": Z_SCALE,
         "regions": [{"id": region.id, "title": region.title, "cx": region.cx, "cz": region.cz}],
-        "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS,
+        "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS, "wallKinds": lk.MATERIALS, "roofing": lk.ROOFING,
         "propKinds": pr.PROPS,
         "markKinds": KINDS, "arrowShapes": arrow_table(),
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],

@@ -92,7 +92,8 @@ export class Drivetrain {
     else if (this.omega < red * 0.975) this.limited = false;
     // Off the gas between gears; a short blip when going down.
     const blip = this.shifting > 0 && wheel > this.omega && !open ? 0.7 : 0;
-    const gas = this.limited ? 0 : this.shifting > 0 ? blip : throttle;
+    const top = this.spec.topSpeed ?? Infinity, held = Math.max(0, Math.min(1, (top - Math.abs(roadSpeed) * this.spec.wheel.radius) / 1.5));
+    const gas = this.limited ? 0 : this.shifting > 0 ? blip : throttle * held;
     const idler = Math.max(0, Math.min(1, (idle * 1.06 - this.omega) / (idle * 0.12)));
     const push = this.torqueAt(this.rpm) * Math.max(gas, idler * 0.35);
     const drag = e.braking * (0.25 + (0.75 * this.omega) / red) * (1 - gas);

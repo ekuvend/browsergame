@@ -10,14 +10,14 @@ A task moves to Completed only after a test or a look at the running game.
 
 - [ ] Lane counts and turn lanes from OSM. Overpass resets the connection from the build machine; try another extract
 - [ ] Cheaper ground shader near the car, after a measurement on a real GPU
-- [ ] Own look for landmarks. Façades are generated now, not copies of the real ones
+- [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
 - [ ] Signals: match real phases and the 44 junction approaches without room for a pole
 - [ ] Merge manifests, so several regions can be built side by side
 - [ ] Next regions: Lasnamäe, Mustamäe, Kopli, Pirita
 - [ ] Pedestrian bridges over streets
 - [ ] Gamepad input
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
-- [ ] M3 engine and chassis numbers to go with the M3 shape. It drives as a 325i now
+- [ ] M3 sound and gearbox: the sound is the 325i's, the ratios are carried over from it and not confirmed by a source
 - [ ] Better own figures for people. The fallback is plain
 - [ ] Traffic: overtaking, buses and trams, lane choice by turn arrows
 - [ ] People: stops, doors, dogs, bags; wait at the light of signalled crossings
@@ -35,6 +35,12 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] House walls from the map: material, colour and floor count where known (2 827 materials, 7 154 floor counts), after a similar neighbour for 6 710 more (tests, pictures)
+- [x] Roof colours of 14 046 houses measured in the orthophoto; clay tiles and sheet metal show where snow slides off
+- [x] Brick walls, church windows, windowless old stone (Linnahall, town wall towers), workshop windows, attic windows, rooms behind lit panes
+- [x] Exhaust clouds, breath of people, smoke from chimneys
+- [x] M3 drives by M3 numbers: 0-100 and top speed near the published ones on summer grip (test)
+- [x] Rohu underpass can be driven: 4 blocked spots to 0 (street check)
 - [x] Moving traffic: lanes from the map, lights, right of way, distance, horn, crashes (tests: 5 minutes, 40 cars, no red light run; ramming check)
 - [x] People on foot: pavements, crossings, jump aside, fall and get up (tests, hit check)
 - [x] Parked cars slide when hit
@@ -72,7 +78,8 @@ A task moves to Completed only after a test or a look at the running game.
 ## Known Issues
 
 - E36 body is cut by script from measured outlines. It is close, not a scan. No badges, on purpose
-- Rohu under the railway: the ground of the underpass is rough, up to 0.7 m. The street check counts 4 blocked spots there
+- Wall materials after a neighbour are guesses: 6 710 houses. Two in three houses have no mapped floor count
+- Rooms behind windows show on medium and high only
 - Two traffic cars may touch now and then, about one pair in 5 minutes with 40 cars
 - Traffic follows lane counts by rule, so some junctions have fewer lanes than real
 - People may cross anywhere up to 19 m wide, not only at zebras
@@ -85,7 +92,7 @@ A task moves to Completed only after a test or a look at the running game.
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
 - 21 wall corners still have ground above the stated level (worst 4 m)
 - Signal places follow map nodes and the kerb. Pole types and phases are rules, not surveyed
-- 9 rough steps left, 8 on one lane by the Peterburi tee ramp (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- 10 rough steps left, 8 on one lane by the Peterburi tee ramp (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
 - Tunnels are open cuts
 - Footbridges are missing
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one

@@ -40,6 +40,10 @@ export interface VehicleSpec {
   reverse: number;
   final: number;
   shiftTime: number;
+  /** Speed at which the factory cuts the power, m/s. */
+  topSpeed?: number;
+  /** Last number on each dial, km/h and 1000 rpm. */
+  dials: { speed: number; rpm: number };
   /** Share of drive torque sent to the front axle: 0 RWD, 1 FWD. */
   frontDrive: number;
   /** Limited slip: Nm of locking per rad/s of wheel difference, and its cap. */
@@ -64,6 +68,8 @@ export interface VehicleSpec {
   model: string;
   /** Model the player may put in public/cars/source. Drawn instead when it is there. */
   donor?: string;
+  /** Mouth of the exhaust pipe: right, up from the ground, back; as the model is drawn. */
+  exhaust: [number, number, number];
   /** The windscreen from inside: z = a + b y + c y^2 + d x^2 + e x^2 y in the model frame. */
   screen: { fit: [number, number, number, number, number]; bottom: number; top: number; wide: [bottom: number, top: number] };
   /** Mirror glass: centre and half size, model frame. Left, right, inside. */

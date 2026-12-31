@@ -3,7 +3,7 @@
 Open-world winter driving in the browser, on a map of the real Tallinn.
 Streets, houses, trees, street lamps and bridges come from open geodata.
 
-**State:** early MVP. One region (city centre, 6.7 × 5.4 km), one drivable car (an E36 saloon), 3,400 parked ones, moving traffic and people on foot.
+**State:** early MVP. One region (city centre, 6.7 × 5.4 km), one drivable car (an E36 M3), 3,400 parked ones, moving traffic and people on foot.
 
 ![Traffic, snow on the windscreen, mirrors, a slide](docs/living-city.jpg)
 ![E36 by day, at dusk, at night and from the driver's seat](docs/winter-beater.jpg)

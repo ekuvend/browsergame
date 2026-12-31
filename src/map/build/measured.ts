@@ -1,8 +1,9 @@
 import earcut from 'earcut';
 import { RawChunk, XY, type Manifest } from '../format';
-import { lookOf, ROOF_SNOW } from './buildings';
-import { chimneys, dressWall, eaves } from './details';
-import { ColliderBuilder, MeshBuilder, STYLE, type Rgb } from './mesh';
+import { chimneys, dressWall, eaves, gableWindows, widthAt } from './details';
+import { lookOf, type Look } from './looks';
+import { ColliderBuilder, MeshBuilder, STYLE, withFloors, type Rgb } from './mesh';
+import { roofPoint } from './roof';
 
 const HOLE = 0x8000;
 /** Walls taller than this need no collider higher up. */
@@ -15,24 +16,28 @@ const SPIRE: Rgb = [92, 104, 100];
 export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder): void {
   const xy = raw.get('lod_xy'), zq = raw.get('lod_z'), sizes = raw.get('lod_n');
   const faces = raw.get('lod_faces'), kinds = raw.get('lod_kind');
-  const ground = raw.get('lod_g'), floors = raw.get('lod_floor');
+  const ground = raw.get('lod_g'), floors = raw.get('lod_floor'), looks = raw.get('lod_look');
   const height = (i: number) => zq[i] / m.heightScale + m.heightBase;
   let ring = 0, pt = 0;
   for (let b = 0; b < faces.length; b++) {
     // First pass: the span of this building in points and height.
     const ring0 = ring, pt0 = pt;
-    let y0 = Infinity, top = -Infinity;
+    let y0 = Infinity, top = -Infinity, eave = Infinity;
     for (let f = 0; f < faces[b]; f++)
       do {
+        let high = -Infinity;
         for (const end = pt + (sizes[ring] & ~HOLE); pt < end; pt++) {
           y0 = Math.min(y0, height(pt));
-          top = Math.max(top, height(pt));
+          high = Math.max(high, height(pt));
         }
+        top = Math.max(top, high);
+        if (high > y0 + 2.5) eave = Math.min(eave, high);
         ring++;
       } while (ring < sizes.length && sizes[ring] & HOLE);
     const floor = floors[b] / m.heightScale + m.heightBase;
-    const { color, style } = lookOf(m.buildingKinds[kinds[b]], xy[pt0 * 2], xy[pt0 * 2 + 1], top - floor,
-      raw.cx * m.chunkSize + xy[pt0 * 2] * XY, raw.cz * m.chunkSize + xy[pt0 * 2 + 1] * XY);
+    const kind = m.buildingKinds[kinds[b]];
+    const look = lookOf(m, looks, b, { kind, seedX: xy[pt0 * 2], seedZ: xy[pt0 * 2 + 1], high: top - floor, eave: Math.min(eave, top) - floor,
+      x: raw.cx * m.chunkSize + xy[pt0 * 2] * XY, z: raw.cz * m.chunkSize + xy[pt0 * 2 + 1] * XY });
 
     ring = ring0;
     pt = pt0;
@@ -47,14 +52,15 @@ export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: 
         }
         ring++;
       } while (ring < sizes.length && sizes[ring] & HOLE);
-      addFace(p, g, outer, holes, y0, floor, color, style, mesh, col);
+      addFace(p, g, outer, holes, y0, floor, look, kind === 'sacral', mesh, col);
     }
   }
 }
 
 /** One flat face: points x, y, z; the first `outer` of them are its outline. */
-function addFace(p: number[], g: number[], outer: number, holes: number[], y0: number, floor: number, color: Rgb, style: number,
+function addFace(p: number[], g: number[], outer: number, holes: number[], y0: number, floor: number, look: Look, sacral: boolean,
                  mesh: MeshBuilder, col: ColliderBuilder): void {
+  const { color, style, roof } = look;
   // Newell normal. The source winds faces counter-clockwise seen from outside.
   let nx = 0, ny = 0, nz = 0;
   for (let i = 0, j = outer - 1; i < outer; j = i++) {
@@ -83,11 +89,15 @@ function addFace(p: number[], g: number[], outer: number, holes: number[], y0: n
     top = Math.max(top, p[i * 3 + 1]);
     low = Math.min(low, p[i * 3 + 1]);
   }
-  const [c, s]: [Rgb, number] = isWall ? [color, style] : ny > STEEP ? [ROOF_SNOW, STYLE.snow] : [ny > 0 ? SPIRE : color, STYLE.plain];
+  const [c, s]: [Rgb, number] = isWall ? [color, withFloors(style, look.floors)] : [ny > 0 ? SPIRE : color, STYLE.plain];
+  const covered = !isWall && (ny > STEEP || (ny > 0.12 && !sacral));
+  // Windows end at the eaves, not at the tip of the gable.
+  const eave = isWall ? eaveOf(flat, outer, u0, u1, y0, top) : top;
   const base = mesh.count;
   for (let i = 0; i < n; i++)
-    mesh.vertex(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], nx, ny, nz, c, s,
-      isWall ? flat[i * 2] - u0 : 0, isWall ? p[i * 3 + 1] - floor : 0, isWall ? u1 - u0 : 0, isWall ? top - floor : 0, g0, g1);
+    if (covered) roofPoint(mesh, p[i * 3], p[i * 3 + 1], p[i * 3 + 2], nx, ny, nz, roof);
+    else mesh.vertex(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], nx, ny, nz, c, s,
+      isWall ? flat[i * 2] - u0 : 0, isWall ? p[i * 3 + 1] - floor : 0, isWall ? u1 - u0 : 0, isWall ? eave - floor : 0, g0, g1);
   const t = earcut(flat, holes);
   for (let i = 0; i < t.length; i += 3) {
     const [a, b, d] = [t[i], t[i + 1], t[i + 2]];
@@ -96,11 +106,12 @@ function addFace(p: number[], g: number[], outer: number, holes: number[], y0: n
     mesh.tri(base + a, base + (ccw ? b : d), base + (ccw ? d : b));
   }
 
-  const homes = style === STYLE.homes || style === STYLE.timber || style === STYLE.panel;
+  const homes = style === STYLE.homes || style === STYLE.timber || style === STYLE.panel || style === STYLE.brick;
   if (homes && !isWall && ny > STEEP && ny < 0.985 && !holes.length) {
     chimneys(mesh, p, outer, nx, nz);
     eaves(mesh, p, outer, nx, ny, nz, floor);
   }
+  if (homes && isWall && eave < top - 2.4 && eave > floor + 1.5) gableWindows(mesh, flat, outer, eave, top, p, ux, uz, nx / h, nz / h);
   if (homes && isWall && low < y0 + 0.1 && !holes.length) dressWall(mesh, { x: ux * u0 + (p[0] - (p[0] * ux + p[2] * uz) * ux), z: uz * u0 + (p[2] - (p[0] * ux + p[2] * uz) * uz), ux, uz, nx: nx / h, nz: nz / h, len: u1 - u0, floor, top, high: top - floor, g0, g1 }, color, style);
   if (!isWall || low > y0 + 0.1) return;
   // Only what a car can touch: a plain board as wide as the foot of the wall.
@@ -113,4 +124,19 @@ function addFace(p: number[], g: number[], outer: number, holes: number[], y0: n
   }
   const [ax, az, bx, bz] = [p[a * 3], p[a * 3 + 2], p[b * 3], p[b * 3 + 2]];
   col.quad(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
+}
+
+/** Height where a wall begins to narrow under a sloping roof; its top when the top is level. */
+function eaveOf(flat: number[], outer: number, u0: number, u1: number, y0: number, top: number): number {
+  let sloped = false;
+  for (let i = 0, j = outer - 1; i < outer; j = i++)
+    sloped ||= Math.abs(flat[i * 2] - flat[j * 2]) > 0.3 && Math.abs(flat[i * 2 + 1] - flat[j * 2 + 1]) > 0.3 && Math.min(flat[i * 2 + 1], flat[j * 2 + 1]) > y0 + 1;
+  if (!sloped) return top;
+  let best = Infinity, found = -Infinity;
+  for (let k = 0; k < outer; k++) {
+    const y = flat[k * 2 + 1];
+    best = Math.min(best, y);
+    if (y > found && widthAt(flat, outer, y - 0.05) >= 0.7 * (u1 - u0)) found = y;
+  }
+  return Math.max(best, found);
 }

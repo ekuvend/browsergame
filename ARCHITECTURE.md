@@ -118,6 +118,14 @@ rear window are maths. Quality sets size and how often it is redrawn.
 **Snow on the car is state, not a texture.** `Wear` holds amounts per wheel and panel;
 `Windscreen` is a grid of 128 x 64 cells that flakes, slush, lumps and the wiper blades change.
 
+**Houses say what they are made of.** `tools/map/twb/looks.py` writes nine bytes per house;
+`looks.ts` (worker) turns them into a colour and a style, and `structure.ts` draws all styles in
+one shader. Style and floor count share one byte per vertex. Rooms behind lit panes are a ray
+into a box, worked out per pixel, no geometry.
+
+**Vapour is written once.** A puff gets its place, speed and size at birth; the shader
+moves it by its age (`fx/Vapour.ts`). Chimney smoke needs no script time at all.
+
 **Things added by rule.** `room.ts` answers "is there space here?" from the finished ground.
 Tram masts, furniture and parked cars ask it, in that order. They are dealt from a hash of the
 place, so they are the same on each visit.

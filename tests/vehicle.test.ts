@@ -4,15 +4,16 @@ import { PHYSICS } from '../src/config/game';
 import { SURFACES, type Surface } from '../src/config/surfaces';
 import { GROUND_GROUPS } from '../src/physics/PhysicsWorld';
 import { E36 } from '../src/vehicle/specs/e36';
+import { M3 } from '../src/vehicle/specs/m3';
 import { Vehicle, type Controls } from '../src/vehicle/Vehicle';
 
 /** Car on an endless flat plate of one surface. */
-function rig(surface: Surface, slope = 0) {
+function rig(surface: Surface, slope = 0, spec = E36) {
   const world = new RAPIER.World({ x: 0, y: PHYSICS.gravity, z: 0 });
   world.timestep = PHYSICS.dt;
   const q = { x: Math.sin(slope / 2), y: 0, z: 0, w: Math.cos(slope / 2) };
   world.createCollider(RAPIER.ColliderDesc.cuboid(5000, 1, 5000).setTranslation(0, -Math.cos(slope), -Math.sin(slope)).setRotation(q).setCollisionGroups(GROUND_GROUPS));
-  const car = new Vehicle(world, E36, () => surface);
+  const car = new Vehicle(world, spec, () => surface);
   world.step();
   car.place(0, 0, 0, 0);
   const run = (seconds: number, c: Partial<Controls>, each?: (t: number) => void) => {
@@ -74,6 +75,20 @@ describe('car', () => {
     expect(top).toBeLessThan(244);
   });
 
+  it('matches the road tests of the real M3 on dry asphalt and summer tyres', () => {
+    const { car, run } = rig({ ...SURFACES.asphalt, mu: 1.2 }, 0, M3);
+    let to100 = 99, top = 0;
+    run(75, { throttle: 1 }, (t) => {
+      if (to100 === 99 && car.speed > 100 / 3.6) to100 = t;
+      top = Math.max(top, car.speed * 3.6);
+    });
+    console.log(`M3: 0-100 ${to100.toFixed(1)} s (real 6.0), top ${top.toFixed(0)} km/h (real 250)`);
+    expect(to100).toBeGreaterThan(5.4);
+    expect(to100).toBeLessThan(7.2); // automatic foot, no launch tricks
+    expect(top).toBeGreaterThan(240);
+    expect(top).toBeLessThan(253);
+  });
+
   it('lets the engine rev with the clutch open and stutters at the limiter', () => {
     const { car, run } = rig(SURFACES.packed);
     run(1, {});
@@ -121,8 +136,8 @@ describe('car', () => {
     expect(car.position.x).toBeGreaterThan(x + 1);
   });
 
-  it('drifts on snow, and on/off keys can hold the drift', () => {
-    const { car, run } = rig(SURFACES.packed);
+  it.each([E36, M3])('drifts on snow, and on/off keys can hold the drift: $name', (spec) => {
+    const { car, run } = rig(SURFACES.packed, 0, spec);
     run(4.5, { throttle: 1 });
     run(0.45, { steer: 1, handbrake: true });
     // A player: taps keys around a wanted angle, reacts 0.15 s late.
@@ -141,8 +156,8 @@ describe('car', () => {
     expect(car.speed).toBeGreaterThan(4);
   });
 
-  it('recovers when you let go', () => {
-    const { car, run } = rig(SURFACES.packed);
+  it.each([E36, M3])('recovers when you let go: $name', (spec) => {
+    const { car, run } = rig(SURFACES.packed, 0, spec);
     run(5, { throttle: 1 });
     run(0.5, { steer: 1, handbrake: true });
     run(3.5, {});

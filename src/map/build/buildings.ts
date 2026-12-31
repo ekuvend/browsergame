@@ -1,40 +1,12 @@
 import earcut from 'earcut';
 import { RawChunk, XY, type Manifest } from '../format';
-import { ColliderBuilder, MeshBuilder, STYLE, type Rgb } from './mesh';
+import { lookOf } from './looks';
+import { roofPoint } from './roof';
+import { ColliderBuilder, MeshBuilder, withFloors } from './mesh';
 
 type Ring = number[]; // x, z, x, z ...
 /** Half plane a*x + b*z + c >= 0. */
 type Plane = [number, number, number];
-
-const PLASTER: Rgb[] = [[214, 196, 160], [201, 178, 142], [190, 120, 96], [170, 182, 160], [205, 205, 198], [222, 206, 176], [160, 170, 182], [198, 160, 120]];
-const OLD_TOWN: Rgb[] = [[226, 206, 166], [214, 190, 150], [206, 154, 122], [224, 216, 200], [196, 204, 184], [230, 220, 190], [204, 178, 160]];
-const PANEL: Rgb[] = [[176, 174, 168], [188, 180, 164], [160, 162, 164], [196, 186, 168], [170, 160, 150]];
-const TIMBER: Rgb[] = [[122, 138, 116], [168, 142, 96], [140, 98, 78], [112, 126, 140], [186, 172, 138], [150, 134, 112]];
-const METAL: Rgb[] = [[142, 150, 158], [170, 172, 172], [120, 130, 142], [158, 146, 134]];
-const GLASS: Rgb[] = [[120, 134, 146], [150, 156, 160], [104, 116, 128], [176, 172, 164]];
-const LIMESTONE: Rgb[] = [[168, 164, 152], [206, 200, 186]];
-export const ROOF_SNOW: Rgb = [232, 238, 246];
-
-const LOOK: Record<string, [Rgb[], number]> = {
-  generic: [PLASTER, STYLE.homes], apartments: [PANEL, STYLE.homes], house: [TIMBER, STYLE.homes],
-  commercial: [GLASS, STYLE.office], industrial: [METAL, STYLE.hall], garage: [METAL, STYLE.plain],
-  civic: [PLASTER, STYLE.homes], sacral: [LIMESTONE, STYLE.stone], canopy: [METAL, STYLE.plain],
-};
-
-/** Wall colour and window style. The seed keeps them stable between visits.
- *  The map has no facade data, so this follows the usual look of each district:
- *  plaster in the Old Town, timber in the low wooden suburbs, panels on tall flats. */
-export function lookOf(kind: string, seedX: number, seedZ: number, height: number, x = 1e4, z = 1e4): { color: Rgb; style: number } {
-  let [palette, look] = LOOK[kind] ?? LOOK.generic;
-  const seed = Math.abs(Math.imul(seedX | 0, 73856093) ^ Math.imul(seedZ | 0, 19349663));
-  const oldTown = Math.hypot(x + 60, z + 60) < 520;
-  if (look === STYLE.homes && oldTown) palette = OLD_TOWN;
-  else if (look === STYLE.homes && kind !== 'civic') {
-    if (height > 14.5) [palette, look] = [PANEL, STYLE.panel];
-    else if (height < 11 && (kind === 'house' || seed % 5 < 3)) [palette, look] = [TIMBER, STYLE.timber];
-  }
-  return { color: palette[(seed >> 3) % palette.length], style: height < 2.6 ? STYLE.plain : look };
-}
 
 /** Sutherland–Hodgman against one half plane. */
 function clip(ring: Ring, [a, b, c]: Plane): Ring {
@@ -126,7 +98,7 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
   const sizes = raw.get('bld_n');
   const per = raw.get('bld_rings');
   const attr = raw.get('bld_attr');
-  const levels = raw.get('bld_g'), floors = raw.get('bld_floor');
+  const levels = raw.get('bld_g'), floors = raw.get('bld_floor'), looks = raw.get('bld_look');
   let ringAt = 0, pt = 0;
   for (let b = 0; b < per.length; b++) {
     const rings: Ring[] = [];
@@ -144,10 +116,11 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
     const near = groundNear(rings, (i) => (raised ? -50 : h(levels[first + i]) - floor));
     const shape = m.roofShapes[attr[b * 4 + 3] & 255];
     const kind = m.buildingKinds[attr[b * 4 + 3] >> 8];
-    const { color, style } = lookOf(kind, rings[0][0] * 64, rings[0][1] * 64, top - floor,
-      raw.cx * m.chunkSize + rings[0][0], raw.cz * m.chunkSize + rings[0][1]);
     const pitched = shape !== 'flat' && rings.length === 1;
     const eave = pitched ? top - rh : top;
+    const look = lookOf(m, looks, b, { kind, seedX: rings[0][0] * 64, seedZ: rings[0][1] * 64, high: top - floor, eave: eave - floor,
+      x: raw.cx * m.chunkSize + rings[0][0], z: raw.cz * m.chunkSize + rings[0][1] });
+    const { color } = look, style = withFloors(look.style, look.floors);
 
     const cells = pitched ? roofCells(shape, rings[0], rh) : [{ planes: [], height: [0, 0, 0] as Plane }];
     for (const { planes, height } of cells) {
@@ -160,7 +133,7 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
       const l = Math.hypot(height[0], 1, height[1]);
       const base = mesh.count;
       for (let i = 0; i < flat.length; i += 2)
-        mesh.vertex(flat[i], y(flat[i], flat[i + 1]), flat[i + 1], -height[0] / l, 1 / l, -height[1] / l, ROOF_SNOW, STYLE.snow);
+        roofPoint(mesh, flat[i], y(flat[i], flat[i + 1]), flat[i + 1], -height[0] / l, 1 / l, -height[1] / l, look.roof);
       const t = earcut(flat, holes);
       for (let i = 0; i < t.length; i += 3) {
         const [p, q, r] = [t[i] * 2, t[i + 1] * 2, t[i + 2] * 2];

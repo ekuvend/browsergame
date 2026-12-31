@@ -10,6 +10,7 @@ import { PoleColliders } from '../physics/PoleColliders';
 import { DetailGrids } from '../render/GroundDetail';
 import type { GroundShared } from '../render/materials/ground';
 import { createPaintMaterial } from '../render/materials/paint';
+import { createSmokeMaterial } from '../fx/ChimneySmoke';
 import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
 import type { SnowGround } from '../vehicle/snow';
@@ -77,7 +78,7 @@ export class World implements System, SnowGround {
     };
     this.shared = {
       manifest, detail, ground: this.ground, richGround: quality.richGround, anisotropy: quality.anisotropy, props: createPropAssets(this.clock, !!quality.post, this.night), night: this.night,
-      materials: { ...createStructureMaterials(noise, !!quality.post, this.night), paint: createPaintMaterial(noise, this.night) },
+      materials: { ...createStructureMaterials(noise, !!quality.post, this.night), paint: createPaintMaterial(noise, this.night), smoke: createSmokeMaterial() },
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
     this.poles = new PoleColliders(physics.world);

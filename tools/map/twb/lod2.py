@@ -8,6 +8,7 @@ import pyogrio
 import shapely
 
 from .config import CACHE, E0, N0
+from .looks import EMPTY, share as share_look
 from .sources import fetch_lod2
 
 HOLE = 0x8000        # ring size flag: this ring is a hole in the face before it
@@ -163,6 +164,12 @@ def merge(measured, mapped, ground, log=print):
         kind = mapped[i[k]]["kind"]
         if kind and kind != 8:
             measured[j[k]]["kind"] = kind
+        # A look counts when the footprints mean the same house.
+        if kind != 8 and both[k] > 0.3 * min(shapely.area(lg[j[k]]), shapely.area(mg[i[k]])):
+            m = measured[j[k]]
+            m["look"] = share_look(mapped[i[k]]["look"], m.get("look", EMPTY))
+    for b in measured:
+        b.setdefault("look", EMPTY)
     rest = [b for b, s in zip(mapped, share) if s < 0.35 or (b["base"] >= 3 and b["kind"] == 8)]
     spires = _spires(measured, lg, mapped, mg, ground)
     log(f"  buildings: {len(measured)} measured, {len(rest)} from the map only, {len(spires)} spire parts")

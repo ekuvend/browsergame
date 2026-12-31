@@ -24,6 +24,7 @@ export const E36: VehicleSpec = {
   reverse: 3.89,
   final: 3.15,
   shiftTime: 0.29,
+  dials: { speed: 240, rpm: 7 },
   frontDrive: 0,
   lsd: { rate: 60, max: 650 },
   brakes: { torque: 4600, frontBias: 0.66, handbrake: 2000 },
@@ -38,5 +39,6 @@ export const E36: VehicleSpec = {
     { at: [-0.865, 0.985, -0.419], half: [0.079, 0.048] }, { at: [0.865, 0.985, -0.419], half: [0.079, 0.048] }, { at: [0, 1.222, -0.10], half: [0.118, 0.029] },
   ],
   model: 'e36',
+  exhaust: [-0.49, 0.235, 2.24],
   donor: '1999_bmw_m3_e36_coupe.glb',
 };
