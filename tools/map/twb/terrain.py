@@ -74,7 +74,7 @@ class Terrain:
                     half = np.minimum(half, np.maximum(away, 1.0))
             W.append(half)
         P, Z, W = np.concatenate(P), np.concatenate(Z), np.concatenate(W)
-        shoulder, fade = (1.5, 1.5) if sharp else (FLAT, FADE)
+        shoulder, fade = (FLAT, 1.5) if sharp else (FLAT, FADE)
         d, i = cKDTree(P).query(flat, k=16, distance_upper_bound=W.max() + shoulder + fade, workers=-1)
         ok = np.isfinite(d)
         i = np.where(ok, i, 0)
