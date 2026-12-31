@@ -41,7 +41,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [x] Mirrors: left, right and inside show the street behind, on all quality levels
 - [x] Snow on tyres, tail and flanks; flakes, slush and lumps on the windscreen; wipers
 - [x] Snow lumps and dust, lit by lamps and headlights; brake light on the snow
-- [x] Player's own car and figure models from a local folder
+- [x] Player's own car and figure models from `public/cars/source/`
 
 - [x] E36 saloon: own model with cockpit, gauges, lamps; spec, gearbox and clutch (tests)
 - [x] Straight-six sound, made live in the browser (level and pitch tested)

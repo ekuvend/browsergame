@@ -102,7 +102,7 @@ the maker's name in the credits from the first public day, not at the end.
 
 **Update.** The owner downloaded [1999 BMW M3 E36 Coupe](https://sketchfab.com/3d-models/1999-bmw-m3-e36-coupe-0300a10d893345f1bc25c3b457b139af)
 (CC BY-NC-SA 4.0) and a pack of 20 figures (CC BY 4.0). Licences read from the files. Both have
-hints of coming from other games, so they are used from a local folder and not shipped. See [CREDITS](CREDITS.md).
+hints of coming from other games, so they are stand-ins until models of clear origin turn up. The owner chose to keep them in the repo for now. See [CREDITS](CREDITS.md).
 
 ## Winter grip
 

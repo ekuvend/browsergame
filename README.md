@@ -38,9 +38,9 @@ Open http://localhost:5173. Add `?q=low`, `?q=medium` or `?q=high` for quality.
 
 Keys are read by position, so any keyboard layout works.
 
-## Own models
+## Downloaded models
 
-Put downloaded models in `public/cars/source/`. Git ignores that folder. The game looks for:
+They are in `public/cars/source/`, under their makers' licences. The game looks for:
 
 | File | Shows as |
 |---|---|
