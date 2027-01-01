@@ -9,6 +9,7 @@ import { Clods } from '../fx/Clods';
 import { Powder } from '../fx/Powder';
 import { TyreTracks } from '../fx/TyreTracks';
 import { Vapour } from '../fx/Vapour';
+import { AnyDevice, Pad } from '../input/Gamepad';
 import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
 import { World } from '../map/World';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -109,7 +110,10 @@ export class Game {
     this.post?.mirror?.hidden.push(env.flakes, this.powder.points, clods.mesh);
     this.sound = new CarSound(this.vehicle, () => this.loop.paused);
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));
-    this.device = new Keyboard(window, (a) => this.act(a));
+    const act = (a: Action) => this.act(a), pad = new Pad(act);
+    this.device = new AnyDevice([new Keyboard(window, act), pad]);
+    window.addEventListener('gamepadconnected', (e) => this.hud.pad(e.gamepad.mapping === 'standard'));
+    this.events.on('impact', ({ speed }) => pad.shake(speed / 8));
 
     this.town = new Town(this.world, this.physics.world, this.scene, this.camera, this.vehicle, this.quality.life, baseUrl, (_, speed) => this.sound.impact(Math.min(speed * 0.35, 4)));
     const rules: System = {
@@ -119,6 +123,7 @@ export class Game {
         this.town.beforeStep(dt);
       },
       update: (dt, alpha) => {
+        pad.poll();
         this.watch(dt);
         view.setInside(this.chase.inside);
         this.sound.inside = this.chase.inside;

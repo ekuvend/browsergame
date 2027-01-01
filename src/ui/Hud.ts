@@ -6,6 +6,12 @@ const KEYS: [string, string][] = [
   ['C', 'camera, also from inside'], ['Q E', 'gears by hand'], ['G', 'automatic gears'], ['Shift', 'clutch'], ['L', 'lights'], ['N', 'time of day'], ['B', 'horn'], ['V', 'wipers'], ['M', 'sound'], ['P', 'pause'], ['F3', 'numbers'], ['H', 'hide this'],
 ];
 
+const PAD: [string, string][] = [
+  ['RT LT', 'gas, brake'], ['Left stick', 'steer'], ['A', 'handbrake'], ['B', 'back on road'], ['Y', 'camera, also from inside'], ['LB RB', 'gears by hand'],
+  ['X', 'clutch'], ['Left stick in', 'horn'], ['Right stick in', 'automatic gears'], ['Cross up', 'lights'], ['Cross down', 'wipers'], ['Cross left', 'time of day'],
+  ['Cross right', 'next place'], ['Start', 'pause'], ['Back', 'hide this'],
+];
+
 function el(cls: string, parent: HTMLElement, tag = 'div'): HTMLElement {
   const e = document.createElement(tag);
   e.className = cls;
@@ -36,13 +42,24 @@ export class Hud {
     this.notice = el('notice', root);
     this.notice.setAttribute('role', 'status');
     this.help = el('help', root, 'dl');
-    for (const [k, what] of KEYS) {
-      el('', this.help, 'dt').textContent = k;
-      el('', this.help, 'dd').textContent = what;
-    }
+    this.keys(KEYS);
     el('credits', root).textContent = attribution.join(' · ');
     this.cover = el('cover', root);
     this.cover.innerHTML = '<h1>Tallinn Winter Beater</h1><p></p>';
+  }
+
+  private keys(list: [string, string][]): void {
+    this.help.replaceChildren();
+    for (const [k, what] of list) {
+      el('', this.help, 'dt').textContent = k;
+      el('', this.help, 'dd').textContent = what;
+    }
+  }
+
+  /** A controller was plugged in. */
+  pad(known: boolean): void {
+    if (known) this.keys(PAD);
+    this.say(known ? 'Gamepad ready' : 'This gamepad is not known to the browser');
   }
 
   private set(e: HTMLElement, text: string): void {
