@@ -24,7 +24,7 @@ import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
 import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
 import { LaneGraph } from '../traffic/LaneGraph';
-import { signalSpots } from '../traffic/spots';
+import { signalSpots, stopSpots } from '../traffic/spots';
 import { SnowField, type SnowBase } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 
@@ -253,7 +253,7 @@ export class World implements System, SnowGround {
     this.night.touch();
     this.forest.touch();
     this.parked.touch();
-    this.streets.add(k, data.cx * this.size, data.cz * this.size, data.lanes, signalSpots(data, this.manifest, data.cx * this.size, data.cz * this.size));
+    this.streets.add(k, data.cx * this.size, data.cz * this.size, data.lanes, signalSpots(data, this.manifest, data.cx * this.size, data.cz * this.size), stopSpots(data, this.manifest, data.cx * this.size, data.cz * this.size));
     this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 

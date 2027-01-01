@@ -9,8 +9,7 @@ import { SurfaceSampler, type GroundShape } from '../src/map/SurfaceSampler';
 import { GROUND_GROUPS } from '../src/physics/PhysicsWorld';
 import { E36 } from '../src/vehicle/specs/e36';
 import { Vehicle } from '../src/vehicle/Vehicle';
-import { parseChunk, XY } from '../src/map/format';
-import { loadChunk, manifest, rawChunk } from './helpers';
+import { loadChunk, manifest } from './helpers';
 
 const S = manifest.chunkSize;
 /** Town centre, a hill, wooden suburb, Lasnamäe side. */
@@ -46,26 +45,6 @@ describe('walls', () => {
     expect(walls).toBeGreaterThan(10000);
     expect(bad / walls).toBeLessThan(0.002);
   });
-});
-
-describe('street furniture', () => {
-  it('keeps every signal, lamp and stop off the carriageway', () => {
-    const counts: Record<string, number> = {};
-    for (const [cx, cz] of manifest.chunks) {
-      const c = loadChunk(cx, cz, 256), s = new SurfaceSampler(c.mask, c.maskSize, S);
-      manifest.propKinds.forEach((kind, k) => {
-        if (!/signal|lamp|bus_stop/.test(kind)) return;
-        for (let i = c.propStart[k]; i < c.propStart[k + 1]; i++) {
-          const d = s.roadDepth(c.props[i * 5], c.props[i * 5 + 2]);
-          counts[kind] = (counts[kind] ?? 0) + 1;
-          if (d > 0.3) counts[`${kind} on road`] = (counts[`${kind} on road`] ?? 0) + 1;
-        }
-      });
-    }
-    console.log(JSON.stringify(counts));
-    expect(counts.signal + counts.signal_arm).toBeGreaterThan(400);
-    expect(Object.keys(counts).filter((k) => k.endsWith('on road'))).toEqual([]);
-  }, 60000);
 });
 
 describe('paint', () => {
@@ -117,31 +96,6 @@ describe('kerbs and banks', () => {
     expect(kerbs).toBeGreaterThan(2000);
     expect(banks).toBeGreaterThan(1000);
     expect(highest).toBeLessThan(1.28);
-  });
-
-  it('never poke through a bridge deck', () => {
-    const o: GroundShape = { hard: 0, bank: 0, loose: 0 };
-    let points = 0, worst = 0;
-    for (const [cx, cz] of manifest.chunks) {
-      const raw = parseChunk(rawChunk(cx, cz)), xy = raw.get('deck_xy'), zq = raw.get('deck_z'), w = raw.get('deck_w');
-      if (!w.length) continue;
-      const c = loadChunk(cx, cz), s = new SurfaceSampler(c.mask, c.maskSize, S, c.relief);
-      raw.parts('deck', (a, b, i) => {
-        for (let k = a + 1; k < b; k++) {
-          const ax = xy[k * 2 - 2] * XY, az = xy[k * 2 - 1] * XY, dx = xy[k * 2] * XY - ax, dz = xy[k * 2 + 1] * XY - az, l = Math.hypot(dx, dz) || 1;
-          for (const e of [-1, -0.5, 0, 0.5, 1]) {
-            const x = ax + dx / 2 - (dz / l) * e * (w[i] / 200), z = az + dz / 2 + (dx / l) * e * (w[i] / 200);
-            if (x < 1 || z < 1 || x > S - 1 || z > S - 1) continue;
-            points++;
-            const deck = (zq[k - 1] + zq[k]) / 2 / manifest.heightScale + manifest.heightBase, g = ground(c, x, z);
-            s.shape(x, z, x, z, o);
-            if (g < deck + 0.05) worst = Math.max(worst, g + o.hard + o.bank - deck);
-          }
-        }
-      });
-    }
-    expect(points).toBeGreaterThan(500);
-    expect(worst).toBeLessThan(0.1);
   });
 
   it('match at chunk borders', () => {

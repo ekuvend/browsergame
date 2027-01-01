@@ -1,9 +1,9 @@
 # Tallinn Winter Beater
 
-Open-world winter driving in the browser, on a map of the real Tallinn.
+Open-world winter driving, for now in the browser, on a map of the real Tallinn.
 Streets, houses, trees, street lamps and bridges come from open geodata.
 
-**State:** early MVP. One region (city centre, 6.7 × 5.4 km), one drivable car (an E36 M3), 3,400 parked ones, moving traffic and people on foot.
+**State:** early MVP. All of mainland Tallinn (1,240 km of streets, 69,000 buildings), one drivable car (an E36 M3), 8,900 parked ones, moving traffic with buses, and people on foot.
 
 ![Ploughing through a snowbank on Laagna tee](docs/snow-plough.jpg)
 ![Slide on Vabaduse väljak, snow blown from the wheels](docs/snow-slide.jpg)
@@ -32,6 +32,8 @@ Add `?bench` and the game visits every start place by day and night, then shows 
 |---|---|
 | W A S D / arrows | drive (S = brake, then reverse) |
 | Space | handbrake |
+| Tab | town map: click any street to go there |
+| U | small map on or off |
 | R | back to the last good spot |
 | T | next start place |
 | E / Q | gear up / down |
@@ -43,6 +45,7 @@ Add `?bench` and the game visits every start place by day and night, then shows 
 | C / P / F3 / H | camera (4 views, one from the seat) / pause / numbers / help |
 
 Keys are read by position, so any keyboard layout works.
+A gamepad works too: left stick steers, triggers are the pedals. Press a button and the game lists the rest.
 
 ## Downloaded models
 
@@ -67,7 +70,7 @@ Rebuild the map (Python 3.11+, downloads about 40 MB once):
 
 ```bash
 pip install -r tools/map/requirements.txt
-python tools/map/build.py kesklinn
+python tools/map/build.py tallinn
 ```
 
 The geoportal may refuse the script. Then it prints the link to fetch by hand.
@@ -78,7 +81,7 @@ Rebuild the cars (own models, cut by script, no downloads):
 ```bash
 pip install -r tools/car/requirements.txt
 python tools/car/build.py     # the E36
-python tools/car/fleet.py     # parked cars
+python tools/car/fleet.py     # other cars and the bus
 ```
 
 ## Docs

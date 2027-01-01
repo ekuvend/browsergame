@@ -23,4 +23,12 @@ export const SPAWNS: Spawn[] = [
   { name: 'Laagna tee', x: 2471, z: 374, heading: 54 },
   { name: 'Ülemiste keskus', x: 2591, z: 1639, heading: 90 },
   { name: 'Ülemiste järv, on the ice', x: 2000, z: 2500, heading: 0 },
+  { name: 'Mustakivi tee, Lasnamäe', x: 6948.6, z: -547.6, heading: 338 },
+  { name: 'Laagna tee, the canal', x: 5976.0, z: -466.3, heading: 89 },
+  { name: 'Pirita tee, by the sea', x: 4634.2, z: -3036.8, heading: 43 },
+  { name: 'Sõpruse puiestee, Mustamäe', x: -3268.6, z: 4196.6, heading: 76 },
+  { name: 'Õismäe tee, the ring', x: -5866.6, z: 2826.6, heading: 112 },
+  { name: 'Kopli', x: -2855.6, z: -1938.7, heading: 282 },
+  { name: 'Vabaduse puiestee, Nõmme', x: -3439.4, z: 6682.6, heading: 69 },
+  { name: 'Kakumäe tee', x: -8696.5, z: -789.8, heading: 331 },
 ];

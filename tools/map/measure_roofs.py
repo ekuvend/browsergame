@@ -1,6 +1,6 @@
 """Measures roof colours in the national orthophoto.
 
-    python tools/map/measure_roofs.py kesklinn
+    python tools/map/measure_roofs.py tallinn
 
 Needs the photo sheets in the cache (see README.md). Writes one colour per
 measured building to tools/map/data, so a normal build needs no photos.
@@ -69,4 +69,4 @@ def main(name):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "kesklinn")
+    main(sys.argv[1] if len(sys.argv) > 1 else "tallinn")

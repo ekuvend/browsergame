@@ -45,7 +45,7 @@ export class ParkedCars {
       scene.add(mesh);
       return new Crowd(mesh, [dress], 2.7, 0.7, 1.6, casts);
     };
-    this.batches = fleet.map((car) => {
+    this.batches = fleet.slice(0, MIX.length).map((car) => {
       const near = batch(car.near, 48, true, 'sharp');
       return { car, near, cast: Crowd.shadowOf(car.far, near, scene), mid: batch(car.far, 90, true), far: batch(car.far, 420, false) };
     });

@@ -92,4 +92,4 @@ def main(name, only=None):
 
 
 if __name__ == "__main__":
-    main(*(sys.argv[1:] or ["kesklinn"]))
+    main(*(sys.argv[1:] or ["tallinn"]))

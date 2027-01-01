@@ -4,7 +4,7 @@ import workletUrl from './engine.worklet.ts?worker&url';
 import { brown, crunch, streetEcho, white } from './noises';
 
 /** Another car, as the ear needs it. */
-export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean }
+export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; bus?: boolean }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -178,14 +178,15 @@ export class CarSound implements System {
     found.sort((a, b) => a.d - b.d);
     const heard = found.slice(0, this.passing.length), free = this.passing.filter((p) => !heard.some((h) => h.c.id === p.id));
     for (const h of heard) {
-      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), loud = Math.min(1, (5 / h.d) ** 1.3);
+      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), loud = Math.min(1, ((h.c.bus ? 8 : 5) / h.d) ** 1.3);
       const to = (p: AudioParam, value: number) => p.setTargetAtTime(value, now, 0.05);
       s.id = h.c.id;
       to(s.pan.pan, h.pan);
       to(s.bed.gain.gain, 0.30 * loud * v ** 1.2);
       to(s.bed.filter.frequency, (420 + 700 * v) * h.tone);
-      to(s.humGain.gain, 0.10 * loud * (0.4 + 0.6 * v));
-      to(s.hum.frequency, (34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
+      // A bus engine turns slower and is heard standing too.
+      to(s.humGain.gain, (h.c.bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
+      to(s.hum.frequency, (h.c.bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
     }
     for (const s of this.passing) if (!heard.some((h) => h.c.id === s.id)) for (const g of [s.bed.gain, s.humGain]) g.gain.setTargetAtTime(0, c.currentTime, 0.1);
   }

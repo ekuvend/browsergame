@@ -1,6 +1,6 @@
 import type { Controls } from '../vehicle/Vehicle';
 
-export type Action = 'reset' | 'camera' | 'debug' | 'help' | 'spawn' | 'pause' | 'up' | 'down' | 'auto' | 'lights' | 'time' | 'mute' | 'horn' | 'wipers';
+export type Action = 'reset' | 'camera' | 'debug' | 'help' | 'spawn' | 'pause' | 'up' | 'down' | 'auto' | 'lights' | 'time' | 'mute' | 'horn' | 'wipers' | 'map' | 'minimap';
 
 /** A device that can drive. Add a gamepad or wheel by writing another one. */
 export interface InputDevice {
@@ -9,7 +9,7 @@ export interface InputDevice {
 
 const ACTIONS: Record<string, Action> = {
   KeyR: 'reset', KeyC: 'camera', F3: 'debug', KeyH: 'help', KeyT: 'spawn', KeyP: 'pause',
-  KeyE: 'up', KeyQ: 'down', KeyG: 'auto', KeyL: 'lights', KeyN: 'time', KeyM: 'mute', KeyB: 'horn', KeyV: 'wipers',
+  KeyE: 'up', KeyQ: 'down', KeyG: 'auto', KeyL: 'lights', KeyN: 'time', KeyM: 'mute', KeyB: 'horn', KeyV: 'wipers', Tab: 'map', KeyU: 'minimap',
 };
 
 /** Reads by physical key, so the layout (EST, US, ...) does not matter. */

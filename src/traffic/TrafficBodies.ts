@@ -11,8 +11,8 @@ const DRIVEN_GROUPS = ((LAYER.solid << 16) | LAYER.vehicle | LAYER.solid) >>> 0;
 
 interface Slot { body: RAPIER.RigidBody; shell: RAPIER.Collider; driver: Driver | null; high: number; wanted: THREE.Vector3; fresh: boolean }
 
-/** Which body type a driver has. */
-export const bodyOf = (dice: number) => Math.max(0, MIX.findIndex((s) => dice < s));
+/** Which body type a driver has. The bus comes after the cars in the model file. */
+export const bodyOf = (d: Driver) => (d.bus ? MIX.length : Math.max(0, MIX.findIndex((s) => d.dice < s)));
 
 /**
  * Makes the drivers near the player solid. A driven body is led along by speed,
@@ -37,7 +37,7 @@ export class TrafficBodies {
 
   /** Crashed cars that may still slide. */
   *loose() {
-    for (const s of this.pool) if (s.driver?.mood === 'crashed') yield { body: s.body, half: this.fleet[bodyOf(s.driver.dice)].half };
+    for (const s of this.pool) if (s.driver?.mood === 'crashed') yield { body: s.body, half: this.fleet[bodyOf(s.driver)].half };
   }
 
   private target(d: Driver, high: number): void {
@@ -58,11 +58,12 @@ export class TrafficBodies {
     for (const d of near) {
       const s = this.pool.find((q) => !q.driver);
       if (!s) break;
-      const { half } = this.fleet[bodyOf(d.dice)];
+      const { half } = this.fleet[bodyOf(d)];
       s.driver = d;
       s.high = half.y + 0.03;
       s.fresh = true;
       s.shell.setHalfExtents({ x: half.x, y: half.y, z: half.z });
+      s.shell.setMass(d.bus ? 11500 : 1350);
       const wreck = d.mood === 'crashed';
       s.shell.setCollisionGroups(wreck ? SOLID_GROUPS : DRIVEN_GROUPS);
       s.body.setGravityScale(wreck ? 1 : 0, true);

@@ -35,7 +35,7 @@ export class SnowPrints {
       if (far < CELL * 0.8) continue;
       const fx = Math.sin(d.yaw), fz = -Math.cos(d.yaw), n = far < 4 ? Math.ceil(far / CELL) : 0;
       for (let i = 1; i <= n; i++)
-        for (const along of [d.half * 0.62, -d.half * 0.62])
+        for (const along of [d.base / 2, -d.base / 2])
           for (const side of [-1, 1]) {
             const off = side * (d.wide - 0.13);
             snow.roll(last.x + (mx * i) / n + fx * along - fz * off, last.z + (mz * i) / n + fz * along + fx * off, fx, fz, 0.19);

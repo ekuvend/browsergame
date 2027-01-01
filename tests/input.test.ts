@@ -17,6 +17,7 @@ describe('gamepad', () => {
     p.read(out);
     expect(out).toEqual({ throttle: 0.5, brake: 0, steer: -1, handbrake: true, clutch: false });
     expect(did).toEqual(['camera']);
+    expect(p.point).toMatchObject({ x: -1, zoom: 0.5 });
     buttons[3].pressed = false;
     p.poll();
     buttons[3].pressed = true;

@@ -11,7 +11,7 @@ import { addTramWires } from './overhead';
 import { parkCars } from './parked';
 import { Room } from './room';
 import { buildRelief } from './relief';
-import { addBarriers, addDecks } from './structures';
+import { addBarriers, addDecks, addPiers } from './structures';
 import { splitCells } from './cells';
 import { Cover } from './tops';
 
@@ -87,7 +87,8 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addBuildings(raw, m, solid, col, cover);
   addMeasured(raw, m, solid, col, cover);
   addBarriers(raw, m, solid, fence, col);
-  addDecks(raw, m, solid, col);
+  addDecks(raw, m, solid, fence, col);
+  addPiers(raw, m, heights, solid, col);
   const { mask, fields } = buildMask(raw, m, maskSize);
   const relief = buildRelief(raw, m, maskSize, fields);
   const collider = col.build(), room = new Room(m, { mask, relief: relief.data, size: maskSize, heights, walls: collider.vertices, props: buildProps(raw, m, []).props });

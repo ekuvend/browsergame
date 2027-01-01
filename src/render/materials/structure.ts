@@ -304,11 +304,13 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
       vec3 col = pow(vTint, vec3(2.2));
       gGlow = vec3(0.0); gGloss = 0.0; gPhoto = vec2(0.0); gHigh = 0.0;
       ${fence ? `
-      float fw = fwidth(vWall.x) * 7.0;
-      float bar = abs(fract(vWall.x * 7.0) - 0.5);
-      float railing = step(1.35, vWall.y) * step(vWall.y, 1.5) + step(0.45, vWall.y) * step(vWall.y, 0.55);
-      if (fw < 0.8 && bar > 0.14 + fw * 0.3 && railing < 0.5) discard;
-      if (fw >= 0.8 && fract(gl_FragCoord.x * 0.5 + gl_FragCoord.y * 0.25) > 0.4) discard;` : FACADE}
+      // How much of this pixel the bars and the two rails cover. Far away that is a soft grey veil, not a pattern.
+      float fw = max(fwidth(vWall.x) * 7.0, 1e-4), fy = max(fwidth(vWall.y), 1e-4), top = vWall.w - 0.06;
+      float bar = clamp((0.14 - abs(fract(vWall.x * 7.0) - 0.5)) / fw + 0.5, 0.0, 1.0);
+      bar = mix(bar, 0.28, smoothstep(0.35, 0.9, fw));
+      float railing = clamp((0.06 - abs(vWall.y - top)) / fy + 0.5, 0.0, 1.0) + clamp((0.05 - abs(vWall.y - 0.5)) / fy + 0.5, 0.0, 1.0);
+      diffuseColor.a = max(bar, min(railing, 1.0) * min(1.0, 0.12 / fy));
+      if (diffuseColor.a < 0.04) discard;` : FACADE}
       diffuseColor.rgb = col;`)
     .replace('#include <normal_fragment_maps>', rich && !fence ? `
       // Relief of the wall: u runs along it, the picture's second axis points down.
@@ -332,6 +334,7 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
 export function createStructureMaterials(noise: THREE.Texture, rich: boolean, night: NightLights) {
   const make = (fence: boolean) => {
     const m = rich ? new THREE.MeshStandardMaterial({ roughness: 0.9 }) : new THREE.MeshLambertMaterial();
+    m.transparent = fence;
     m.customProgramCacheKey = () => (fence ? 'fence' : 'structure');
     m.onBeforeCompile = (s) => {
       patch(s, noise, fence, rich);

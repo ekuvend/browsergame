@@ -1,5 +1,5 @@
-import type { LaneGraph, Link } from './LaneGraph';
-import { Route, STEP, type Crossing } from './Route';
+import type { LaneGraph, Link, StopSpot } from './LaneGraph';
+import { BUS_RANK, Route, STEP, type Crossing } from './Route';
 import { lightAt } from './signals';
 
 /** Something on or near the road that drivers must not hit. Two or three discs along its length. */
@@ -36,6 +36,13 @@ export interface Driver {
   accel: number;
   think: number;
   passes: Crossing[];
+  /** From axle to axle, m. */
+  base: number;
+  bus: boolean;
+  /** Where the bus will stop next, its last stop, and how long the doors stay open. */
+  halt: { s: number; stop: StopSpot } | null;
+  served: StopSpot | null;
+  dwell: number;
 }
 
 export interface TrafficOptions {
@@ -50,7 +57,9 @@ export interface TrafficOptions {
 const NEAR = 110, FAR = 400;
 /** Hard but believable braking on snow. */
 const BRAKE = 2.4;
-const WHEELBASE = 2.65;
+const CAR = { base: 2.65, half: 2.2, wide: 0.9 }, BUS = { base: 5.9, half: 6, wide: 1.28 };
+/** One in so many on a main street is a bus. */
+const BUS_SHARE = 0.09;
 
 const spot = { x: 0, y: 0, z: 0, pace: 0, bridge: false }, tail = { ...spot }, ghost = { ...spot };
 
@@ -97,7 +106,8 @@ export class Traffic {
       if (d.speed < 0.05 && d.accel <= 0) d.speed = 0;
       d.braking = d.accel < -0.7 || d.speed < 0.2;
       d.s += d.speed * dt;
-      d.stuck = d.speed < 0.3 ? d.stuck + dt : 0;
+      if (d.dwell > 0 && d.speed < 0.1) d.dwell -= dt;
+      d.stuck = d.speed < 0.3 && d.dwell <= 0 ? d.stuck + dt : 0;
       this.place(d);
     }
   }
@@ -143,15 +153,16 @@ export class Traffic {
     }
     const link = this.graph.links[lo];
     if (!link || link.dead || link.length < 8) return;
-    const at = 2 + this.random() * (link.length - 4), route = new Route(link, Math.floor(this.random() * link.lanes.length), at, this.random);
+    const at = 2 + this.random() * (link.length - 4), bus = link.rank > 0 && link.rank <= BUS_RANK && this.random() < BUS_SHARE, size = bus ? BUS : CAR;
+    const route = new Route(link, bus ? 0 : Math.floor(this.random() * link.lanes.length), at, this.random, bus);
     const [px, , pz] = route.points, away = Math.hypot(px - x, pz - z);
     if (away > FAR || away < (fresh ? 30 : NEAR)) return;
     // Nobody appears out of thin air in plain sight.
     if (!fresh && away < 300 && this.options.seen?.(px, pz)) return;
-    if (this.drivers.some((o) => Math.hypot(o.x - px, o.z - pz) < 16) || this.hazards.some((h) => Math.hypot(h.x - px, h.z - pz) < 14)) return;
-    if (!route.extend(0, 60) || route.end < 20) return;
+    if (this.drivers.some((o) => Math.hypot(o.x - px, o.z - pz) < 10 + size.half + o.half) || this.hazards.some((h) => Math.hypot(h.x - px, h.z - pz) < 12 + size.half)) return;
+    if (!route.extend(0, 60) || route.end < 20 + size.half) return;
     const d: Driver = {
-      id: this.next++, route, s: route.start + WHEELBASE + 1, speed: 0, mood: 'drive', dice: this.random(), half: 2.2, wide: 0.9, dodge: 0, stuck: 0, braking: false,
+      id: this.next++, route, s: route.start + size.base + 1, speed: 0, mood: 'drive', dice: this.random(), half: size.half, wide: size.wide, base: size.base, bus, halt: null, served: null, dwell: 0, dodge: 0, stuck: 0, braking: false,
       x: px, y: 0, z: pz, yaw: 0, pitch: 0, bridge: false, since: 0, honk: false, haste: 0.88 + this.random() * 0.24, accel: 0, think: this.random() * 0.1, passes: [],
     };
     route.sample(d.s, spot);
@@ -163,7 +174,7 @@ export class Traffic {
   // -- where the car stands ------------------------------------------------------
   private place(d: Driver): void {
     d.route.sample(d.s, spot);
-    d.route.sample(d.s - WHEELBASE, tail);
+    d.route.sample(d.s - d.base, tail);
     const height = this.options.height;
     if (height) {
       if (!spot.bridge) spot.y = height(spot.x, spot.z);
@@ -183,8 +194,8 @@ export class Traffic {
   private decide(d: Driver, clock: number): void {
     const { route } = d, v = d.speed, look = (v * v) / (2 * BRAKE * 0.6) + v * 1.2 + 9;
     const open = route.extend(d.s, d.s + look + 25);
-    this.release(d, d.s - WHEELBASE - 2);
-    const nose = d.s + (d.half * 2 - WHEELBASE) / 2;
+    this.release(d, d.s - d.base / 2 - d.half - 1.1);
+    const nose = d.s + d.half - d.base / 2;
 
     // Speed that still allows every bend ahead.
     let limit = Infinity;
@@ -199,6 +210,8 @@ export class Traffic {
       else if (gap < 6) accel = Math.min(accel, (Math.sqrt(1.4 * Math.max(gap - 1, 0)) - v) * 1.2);
     };
     if (!open && route.end - nose < look) stopAt(route.end - nose - 1);
+
+    if (d.bus) this.callAt(d, nose, look, stopAt);
 
     // Lights.
     for (const h of route.halts) {
@@ -242,6 +255,30 @@ export class Traffic {
     d.accel = accel;
   }
 
+  /** Bus stops: pull up beside the sign, open the doors, go on. */
+  private callAt(d: Driver, nose: number, look: number, stopAt: (gap: number) => void): void {
+    if (!d.halt) {
+      for (const p of this.graph.stops()) {
+        if (p === d.served || Math.hypot(p.x - d.x, p.z - d.z) > look + 20) continue;
+        for (let s = nose + 1; s < Math.min(nose + look + 6, d.route.end); s += STEP) {
+          d.route.sample(s, spot);
+          d.route.sample(s - 1, tail);
+          const dx = spot.x - tail.x, dz = spot.z - tail.z, qx = p.x - spot.x, qz = p.z - spot.z, along = qx * dx + qz * dz, right = qz * dx - qx * dz;
+          if (Math.abs(along) > STEP || right < 1 || right > 5.5) continue;
+          if (!d.halt || s < d.halt.s) d.halt = { s, stop: p };
+          break;
+        }
+      }
+      if (!d.halt) return;
+      // Seen too late to stop gently: nobody waited there anyway.
+      const gap = d.halt.s - nose;
+      if (d.speed * d.speed > 2 * 1.6 * gap) return void ([d.served, d.halt] = [d.halt.stop, null]);
+      d.dwell = 9 + this.random() * 9;
+    }
+    if (d.dwell <= 0 || d.halt.s - nose < -3) return void ([d.served, d.halt, d.dwell] = [d.halt.stop, null, 0]);
+    stopAt(Math.max(d.halt.s - nose + 0.8, 0.1));
+  }
+
   /** Right of way: whoever is in the junction, then the bigger street, then the right hand. */
   private mayEnter(d: Driver, c: Crossing, gap: number): boolean {
     if (c.light) return this.free(d, c);
@@ -270,12 +307,12 @@ export class Traffic {
   /** First thing in the way: gap from the bumper, and its speed along our road. */
   private blocked(d: Driver, reach: number, dodge: number, back = 0): { gap: number; speed: number; fixed: boolean } | null {
     let best: { gap: number; speed: number; fixed: boolean } | null = null;
-    const nose = d.s + (d.half * 2 - WHEELBASE) / 2, from = nose - back;
+    const nose = d.s + d.half - d.base / 2, from = nose - back;
     const test = (x: number, z: number, yaw: number, speed: number, half: number, radius: number, fixed: boolean) => {
       const away = Math.hypot(x - d.x, z - d.z);
-      if (away > reach + 8) return;
+      if (away > reach + 6 + half + d.half) return;
       const fx = Math.sin(yaw), fz = -Math.cos(yaw), room = d.wide + radius + 0.12;
-      for (const k of half > 1 ? [-1, 0, 1] : [0]) {
+      for (const k of half > 3 ? [-1, -0.5, 0, 0.5, 1] : half > 1 ? [-1, 0, 1] : [0]) {
         const px = x + fx * k * (half - radius), pz = z + fz * k * (half - radius);
         for (let s = 0; s <= reach + back; s += STEP) {
           if (best && from + s - radius - nose > best.gap) break;
@@ -331,7 +368,7 @@ function bend(c: Crossing): number {
 function conflict(d: Driver, a: Crossing, o: Driver, b: Crossing): boolean {
   if (Math.abs(a.node.x - b.node.x) + Math.abs(a.node.z - b.node.z) > 40) return false;
   if (a.from === b.from && a.lane === b.lane) return false; // one behind the other
-  const p = d.route.trace(a), q = o.route.trace(b);
-  for (let i = 0; i < p.length; i += 2) for (let k = 0; k < q.length; k += 2) if ((p[i] - q[k]) ** 2 + (p[i + 1] - q[k + 1]) ** 2 < 5.8) return true;
+  const p = d.route.trace(a), q = o.route.trace(b), near = d.bus || o.bus ? 9 : 5.8;
+  for (let i = 0; i < p.length; i += 2) for (let k = 0; k < q.length; k += 2) if ((p[i] - q[k]) ** 2 + (p[i + 1] - q[k + 1]) ** 2 < near) return true;
   return false;
 }

@@ -17,7 +17,7 @@ open geodata ──> tools/map (Python, offline) ──> public/world (chunks)
 | `src/physics` | Rapier world, chunk colliders, pooled pole colliders |
 | `src/vehicle` | car simulation, tyre, drivetrain, view; `specs/` = one file per car |
 | `src/camera`, `src/input`, `src/ui`, `src/debug` | what the names say |
-| `src/render` | light, sky, snowfall, materials, quality governor |
+| `src/render` | light, sky, snowfall, materials, quality governor, and what can be seen (`Sight`, `Horizon`, `Crowd`) |
 | `src/audio` | engine synth in a worklet, tyre, wind and impact sound |
 | `src/traffic` | lane graph, drivers, people, their bodies and pictures; `Town.ts` ties them to the game |
 | `src/foliage` | grown trees and shrubs, far pictures of them, grass |
@@ -151,6 +151,30 @@ moves it by its age (`fx/Vapour.ts`). Chimney smoke needs no script time at all.
 Tram masts, furniture and parked cars ask it, in that order. They are dealt from a hash of the
 place, so they are the same on each visit.
 
+### Draw only what can be seen
+
+- The world loads where the camera looks: full reach ahead, less to the sides and behind. Chunks that fall out of
+  reach wait ready-made on a shelf, so a turn back costs no work.
+- `Sight` holds the view cone of a frame. Chunks, tree cells, cars and people ask it before they are drawn.
+  Sun shadows ask a second question: does the shadow fall into view.
+- `Horizon` keeps the height of houses and hills around the camera; what lies below that line is left out.
+  Cars and people never count as cover.
+- `Crowd` packs the visible copies of an instanced mesh to the front. Far shadow maps get a light stand-in.
+- It costs 1 to 2 ms of script a frame and saves 30 to 70 % of triangles. Pictures with and without it are the same (tests/sight.test.ts, pixel check).
+
+### Whole town
+
+- A region is a municipality outline; chunks exist only where the town is. The manifest lists them, and one that is
+  not listed is the end of the world: the car goes back to its last good place.
+- Terrain is worked on in pieces, so memory does not grow with the town.
+- The map sheet (`overview.json`, `ui/TownMap.ts`) is drawn on a 2D canvas, apart from the 3D world. A click finds the
+  nearest street; when the ground there is loaded, `LaneGraph.nearest` puts the car in the right lane.
+
+### Buses
+
+A bus is a driver like the others with a longer wheelbase. It keeps to main streets and the nearside lane, and calls at
+`bus_stop` signs on its right. Every driver carries its own size, so trucks or trams only need a body and a rule for routes.
+
 ## Performance rules
 
 - Heavy work goes in the worker; the main thread attaches one chunk per frame.
@@ -165,6 +189,6 @@ place, so they are the same on each visit.
 ## Add things
 
 - **Car:** copy `src/vehicle/specs/e36.ts`. RWD, FWD and AWD are one number.
-- **Region:** add `tools/map/regions/<id>.json`, run `build.py <id>`.
-  Building a second region still overwrites the manifest; merging is on the TODO list.
-- **Input device:** implement `InputDevice`.
+- **Region:** add `tools/map/regions/<id>.json`, run `build.py <id>`. It may name a municipality.
+  One region is in the game at a time.
+- **Input device:** implement `InputDevice` (see `input/Gamepad.ts`), add it to `AnyDevice`.

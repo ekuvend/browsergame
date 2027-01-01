@@ -30,13 +30,14 @@ def sidewalks(ways, paths, walls, lots, road, boxes):
             return shapely.Polygon()
         house = shapely.union_all(wl)
         solid = shapely.union_all([roads, house, *wk])
-        full = shapely.buffer(shapely.buffer(solid, FILL, quad_segs=2, join_style="mitre"), -FILL,
-                              quad_segs=2, join_style="mitre")
+        # Mitred buffers can cross themselves.
+        full = shapely.make_valid(shapely.buffer(shapely.buffer(solid, FILL, quad_segs=2, join_style="mitre"), -FILL,
+                                                 quad_segs=2, join_style="mitre"))
         reach = shapely.buffer(shapely.union_all(st), WALK_REACH, quad_segs=2)
         out = shapely.intersection(full, reach).difference(shapely.union_all([roads, house, *lt]))
         out = shapely.buffer(shapely.buffer(out, -0.35, quad_segs=1, join_style="mitre"), 0.35,
                              quad_segs=1, join_style="mitre")
-        return shapely.simplify(shapely.intersection(out, box), 0.08)
+        return shapely.simplify(shapely.intersection(shapely.make_valid(out), box), 0.08)
 
     with ThreadPoolExecutor() as ex:  # GEOS drops the GIL
         return np.array(list(ex.map(make, boxes, road)))

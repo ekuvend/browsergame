@@ -3,6 +3,9 @@ import { LANE_STRIDE, type LaneData } from '../map/build/lanes';
 /** A traffic light at the kerb: where it stands, which way its drivers go, its phase. */
 export interface SignalSpot { x: number; z: number; goX: number; goZ: number; phase: number }
 
+/** The sign of a bus stop. */
+export interface StopSpot { x: number; z: number }
+
 /** One direction of one stretch of street. */
 export interface Link {
   /** Points x, y, z in driving order. */
@@ -39,7 +42,7 @@ export class LaneGraph {
   links: Link[] = [];
   /** Changes whenever the network does. */
   version = 0;
-  private chunks = new Map<string, { x: number; z: number; lanes: LaneData; signals: SignalSpot[] }>();
+  private chunks = new Map<string, { x: number; z: number; lanes: LaneData; signals: SignalSpot[]; stops: StopSpot[] }>();
   private dirty = false;
 
   /** All traffic lights of the loaded chunks. */
@@ -47,13 +50,31 @@ export class LaneGraph {
     for (const c of this.chunks.values()) yield* c.signals;
   }
 
-  add(key: string, x: number, z: number, lanes: LaneData, signals: SignalSpot[]): void {
-    this.chunks.set(key, { x, z, lanes, signals });
+  /** All bus stops of the loaded chunks. */
+  *stops(): Iterable<StopSpot> {
+    for (const c of this.chunks.values()) yield* c.stops;
+  }
+
+  add(key: string, x: number, z: number, lanes: LaneData, signals: SignalSpot[], stops: StopSpot[] = []): void {
+    this.chunks.set(key, { x, z, lanes, signals, stops });
     this.dirty = true;
   }
 
   remove(key: string): void {
     this.dirty = this.chunks.delete(key) || this.dirty;
+  }
+
+  /** Middle of the nearside lane closest to a point, with the way it goes. */
+  nearest(x: number, z: number, reach = 60): { x: number; y: number; z: number; heading: number } | null {
+    let best = reach * reach, out: { x: number; y: number; z: number; heading: number } | null = null;
+    for (const l of this.links) for (let i = 3; i < l.line.length; i += 3) {
+      const ax = l.line[i - 3], az = l.line[i - 1], dx = l.line[i] - ax, dz = l.line[i + 2] - az, len = Math.hypot(dx, dz);
+      if (len < 0.1) continue;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (len * len))), side = l.lanes[0];
+      const qx = ax + dx * t - (dz / len) * side, qz = az + dz * t + (dx / len) * side, d = (qx - x) ** 2 + (qz - z) ** 2;
+      if (d < best) [best, out] = [d, { x: qx, y: l.line[i - 2] + (l.line[i + 1] - l.line[i - 2]) * t, z: qz, heading: Math.atan2(dx, -dz) }];
+    }
+    return out;
   }
 
   /** Joins the pieces again when chunks came or went. `open` tells whether the map goes on past a point. */

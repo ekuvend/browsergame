@@ -62,6 +62,17 @@ export class MeshBuilder {
     this.tri(a0, b1, a1);
   }
 
+  /** Railing from a to b, seen from the right. Height on it is counted from its own foot, so rails follow a slope. */
+  rail(ax: number, az: number, bx: number, bz: number, ya: number, yb: number, high: number, c: Rgb, u0 = 0): void {
+    const l = Math.hypot(bx - ax, bz - az);
+    if (l < 1e-3) return;
+    const nx = -(bz - az) / l, nz = (bx - ax) / l;
+    const at = (x: number, y: number, z: number, u: number, v: number) => this.vertex(x, y + v, z, nx, 0, nz, c, STYLE.fence, u, v, l, high);
+    const a0 = at(ax, ya, az, u0, 0), b0 = at(bx, yb, bz, u0 + l, 0), b1 = at(bx, yb, bz, u0 + l, high), a1 = at(ax, ya, az, u0, high);
+    this.tri(a0, b0, b1);
+    this.tri(a0, b1, a1);
+  }
+
   build(): MeshData {
     return {
       position: new Float32Array(this.p), normal: new Int8Array(this.n), tint: new Uint8Array(this.t),

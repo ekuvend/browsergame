@@ -2,10 +2,12 @@
 
 ```bash
 pip install -r requirements.txt
-python build.py kesklinn
+python build.py tallinn
 ```
 
-`build.py` writes `public/world`. Downloads go to `tools/map/.cache` (not in git).
+`build.py` writes `public/world`. Two regions are defined in `regions/`: `tallinn` (the whole
+mainland town, a few minutes) and `kesklinn` (the centre only, one minute, good for trying things).
+A region file names a municipality (`town`) or a box of chunks. Downloads go to `tools/map/.cache` (not in git).
 
 ## Files to fetch by hand
 
@@ -25,11 +27,20 @@ a browser, save it, run again. Its pages:
 ## Road paint
 
 `data/<region>-paint.json.gz` holds paint measured in the orthophoto. It is in git,
-so a normal build needs no photos. To measure again, get the photo sheets (1.3 GB) and run:
+so a normal build needs no photos. To measure again, get the photo sheets (189 for the town) and run:
 
 ```bash
-python measure.py kesklinn
+python measure.py tallinn
 ```
+
+## Footbridges and columns
+
+`twb/foot.py` lifts footbridges: a path marked as a bridge that crosses a street or rails gets a deck, railings,
+and stairs where the ground falls away too fast. It also puts columns under all high decks, clear of lanes, rails and water.
+
+## Town map
+
+`twb/overview.py` writes `overview.json`: simplified streets, rails, sea, woods and district names for the map screen.
 
 ## Looks of houses
 
@@ -40,5 +51,5 @@ known wall take the material of a similar house within 160 m.
 With the photo sheets in the cache, measure again (5 s) with:
 
 ```bash
-python measure_roofs.py kesklinn
+python measure_roofs.py tallinn
 ```

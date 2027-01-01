@@ -28,3 +28,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c3cad6; }
 .cover h1 { font-size: 44px; margin: 0 0 8px; } .cover p { margin: 0; opacity: 0.75; }
 .cover.gone { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .cover, .notice { transition: none; } }
+.minimap { position: absolute; left: 32px; bottom: 82px; width: 176px; height: 176px; border-radius: 50%; opacity: 0.9;
+  box-shadow: 0 0 0 2px rgb(24 32 44 / 0.75); }
+.minimap.gone, .townmap.gone { display: none; }
+.townmap { position: absolute; inset: 0; pointer-events: auto; background: #2b3644; }
+.townmap canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+.townmap p { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); margin: 0; padding: 7px 14px; background: rgb(24 32 44 / 0.86); white-space: nowrap; pointer-events: none; }
+.credits { z-index: 1; }
+@media (max-height: 620px) { .minimap { width: 124px; height: 124px; } }

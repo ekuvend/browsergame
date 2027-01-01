@@ -125,7 +125,7 @@ export class Town {
     const { pose, half, middle, euler, turn, at, one } = this.box;
     for (const d of this.traffic.drivers) {
       if (Math.hypot(d.x - eye.x, d.z - eye.z) > 90) continue;
-      const size = this.world.fleet[bodyOf(d.dice)].half, tilt = this.bodies.wrecks.get(d);
+      const size = this.world.fleet[bodyOf(d)].half, tilt = this.bodies.wrecks.get(d);
       turn.copy(tilt ?? turn.setFromEuler(euler.set(d.pitch, -d.yaw, 0, 'YXZ')));
       add(d, pose.compose(at.set(d.x, d.y, d.z), turn, one), half.set(size.x + 0.08, size.y, size.z + 0.06), middle.set(0, size.y + 0.05, 0));
     }

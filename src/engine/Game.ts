@@ -21,6 +21,7 @@ import { RearView } from '../render/RearView';
 import { Sight } from '../render/Sight';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Town } from '../traffic/Town';
+import { TownMap } from '../ui/TownMap';
 import { Hud } from '../ui/Hud';
 import { M3 } from '../vehicle/specs/m3';
 import { Vehicle } from '../vehicle/Vehicle';
@@ -65,6 +66,7 @@ export class Game {
   private plane = new THREE.Vector4();
   private powder!: Powder;
   private shinyTimer = 0;
+  private map!: TownMap;
   private spawn = 0;
   private safe: SafeSpot[] = [];
   private safeTimer = 0;
@@ -87,6 +89,7 @@ export class Game {
     this.world.forest.bake(this.renderer);
     this.hud = new Hud(this.ui, this.world.manifest.attribution);
     this.hud.loading('Clearing the snow…');
+    this.map = new TownMap(this.ui, `${baseUrl}world/overview.json`, (s) => this.goTo({ ...s, heading: NaN }), () => (this.loop.paused = !!this.pendingSpawn));
 
     this.vehicle = new Vehicle(this.physics.world, M3, this.world.surfaceAt, this.world);
     const view = (this.view = new VehicleView(this.vehicle, this.world.night));
@@ -124,6 +127,7 @@ export class Game {
       },
       update: (dt, alpha) => {
         pad.poll();
+        this.map.steer(pad.point, dt);
         this.watch(dt);
         view.setInside(this.chase.inside);
         this.sound.inside = this.chase.inside;
@@ -140,6 +144,7 @@ export class Game {
         this.sound.near(this.town.traffic.drivers, this.camera);
         this.world.night.night = view.night = env.now.night;
         this.hud.update(this.vehicle);
+        this.map.update(this.vehicle.position.x, this.vehicle.position.z, this.vehicle.heading);
       },
     };
     const step = () => {
@@ -248,6 +253,8 @@ export class Game {
   }
 
   private act(action: Action): void {
+    // Nothing happens to the car behind the sheet, and no sheet while the ground loads.
+    if (this.map.open ? action !== 'map' && action !== 'mute' : action === 'map' && this.pendingSpawn) return;
     switch (action) {
       case 'reset': return this.recover();
       case 'camera': return this.chase.next();
@@ -277,12 +284,18 @@ export class Game {
         if (this.pendingSpawn) return;
         this.loop.paused = !this.loop.paused;
         return this.hud.say(this.loop.paused ? 'Paused' : 'Go');
+      case 'map':
+        this.map.toggle();
+        if (this.map.open) this.loop.paused = true;
+        return;
+      case 'minimap': return this.map.toggleSmall();
       case 'spawn':
         this.spawn = (this.spawn + 1) % SPAWNS.length;
         return this.goTo(SPAWNS[this.spawn]);
     }
   }
 
+  /** A heading that is not a number means: along the street, on the right side. */
   goTo(s: Spawn): void {
     this.safe = [];
     this.respawn({ x: s.x, y: NaN, z: s.z, heading: THREE.MathUtils.degToRad(s.heading) });
@@ -309,6 +322,11 @@ export class Game {
     const wait = this.pendingSpawn;
     if (wait) {
       if (!this.world.isSolid(wait.x, wait.z)) return;
+      if (Number.isNaN(wait.heading)) {
+        // Picked on the map: take the nearest lane.
+        this.world.streets.refresh(this.world.unloaded);
+        Object.assign(wait, this.world.streets.nearest(wait.x, wait.z) ?? { heading: 0 });
+      }
       v.place(wait.x, Number.isNaN(wait.y) ? this.world.height(wait.x, wait.z) : wait.y, wait.z, wait.heading);
       this.chase.snap();
       this.view.clean();

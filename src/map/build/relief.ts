@@ -51,8 +51,9 @@ function discs(xy: ArrayLike<number>, r: ArrayLike<number>, pick: number, n: num
 /** 0 on and next to bridge decks, 1 away from them. The ground there lies just
  *  below the deck, and a bank would poke through it. */
 function besideDecks(raw: RawChunk, n: number): Float32Array {
-  const xy = raw.get('deck_xy'), w = raw.get('deck_w'), dots: number[] = [], r: number[] = [];
+  const xy = raw.get('deck_xy'), w = raw.get('deck_w'), kind = raw.get('deck_kind'), dots: number[] = [], r: number[] = [];
   raw.parts('deck', (a, b, i) => {
+    if (kind[i] === 2) return; // a footbridge is high up or has steps
     const rad = Math.min(255, Math.round((w[i] / 200 + 1.8) * 10));
     for (let k = a + 1; k < b; k++) {
       const dx = xy[k * 2] - xy[k * 2 - 2], dz = xy[k * 2 + 1] - xy[k * 2 - 1], m = Math.max(1, Math.ceil((Math.hypot(dx, dz) * XY) / 2));

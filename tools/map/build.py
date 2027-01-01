@@ -10,7 +10,9 @@ import numpy as np
 import shapely
 
 from twb import buildings as bl
+from twb import foot as ft
 from twb import looks as lk
+from twb import overview
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -101,15 +103,18 @@ def main(name):
     log(f"ways {len(ways)}, buildings {len(blds)}, dropped {phantoms} that stood on a street")
 
     terrain = Terrain(region, dem, ways, water, log)
+    feet = ft.footbridges(data["segment"], ways, terrain.sample, log)
+    decks = [w for w in ways if w.deck] + feet
+    piers = ft.piers(decks, ways, water, terrain.sample, log)
     tiles = list(region.chunks())
     boxes = np.array([shapely.box(*chunk_box(cx, cz, SDF_PAD)) for cx, cz in tiles])
     road = sf.carriageway(ways, rd.junctions(ways), boxes)
     pave = sf.paved(data["infrastructure"], data["land_use"], paths, boxes)
-    walls = np.array([b["geom"] for b in blds if b["base"] < 3])
-    lots = np.array([r.geom for r in data["infrastructure"].itertuples()
+    walls = shapely.make_valid(np.array([b["geom"] for b in blds if b["base"] < 3]))
+    lots = np.array([shapely.make_valid(r.geom) for r in data["infrastructure"].itertuples()
                      if r.class_ == "parking" and r.geom.geom_type.endswith("Polygon")])
     walk = st.sidewalks(ways, paths, walls, lots, road, boxes)
-    pave = shapely.union(pave, walk)
+    pave = shapely.union(shapely.make_valid(pave), shapely.make_valid(walk))
     banks = st.bank_heights(ways, walls)
     ramps = st.ramps(data["infrastructure"], ways, paths)
     ramp_tree = shapely.STRtree(shapely.points(ramps[:, :2]))
@@ -122,10 +127,10 @@ def main(name):
     i, j = bt.query(road, predicate="intersects")
     inside = shapely.area(shapely.intersection(shapely.intersection(road[i], np.array(own)[i]), walls[j])).sum()
     log(f"  audit: road {cut.sum() / 1e6:.2f} km2, {inside / cut.sum():.2%} of it under building walls")
-    props = pr.load_props(data["land"], data["infrastructure"], road, rd.deck_bands(ways), water, region.bounds(),
+    props = pr.load_props(data["land"], data["infrastructure"], road, rd.deck_bands(decks), water, region.bounds(),
                           ways, signals.poles)
     barriers = pr.load_barriers(data["infrastructure"], road,
-                                rd.deck_bands(ways, terrain.sample, 3.0), paths)
+                                rd.deck_bands(decks, terrain.sample, 3.0), paths)
     log(f"props {len(props)}, barriers {len(barriers)}")
 
     layers = {"road": road, "pave": pave, "walk": walk,
@@ -138,16 +143,17 @@ def main(name):
 
     # Things that belong to exactly one chunk go by centre.
     at = lambda x, y: (int(np.floor(x / CHUNK)), int(np.floor(-y / CHUNK)))
-    bin_b, bin_p, bin_d = {}, {}, {}
+    bin_b, bin_p, bin_d, bin_c = {}, {}, {}, {}
     for b in blds:
         c = b["geom"].representative_point()
         bin_b.setdefault(at(c.x, c.y), []).append(b)
     for p in props:
         bin_p.setdefault(at(p[0], p[1]), []).append(p)
-    for w in ways:
-        if w.deck:
-            c = w.line.interpolate(0.5, normalized=True)
-            bin_d.setdefault(at(c.x, c.y), []).append(w)
+    for w in decks:
+        c = w.line.interpolate(0.5, normalized=True)
+        bin_d.setdefault(at(c.x, c.y), []).append(w)
+    for p in piers:
+        bin_c.setdefault(at(p[0], p[1]), []).append(p)
     way_lines = np.array([w.line for w in ways if w.cls != "rail"])
     way_list = [w for w in ways if w.cls != "rail"]
     way_tree = shapely.STRtree(way_lines)
@@ -238,7 +244,11 @@ def main(name):
         S["deck_z"] = zq(np.concatenate([w.z for w in ds])) if ds else np.zeros(0, "u2")
         S["deck_parapet"] = np.concatenate([w.parapet for w in ds]) if ds else np.zeros(0, "u1")
         S["deck_w"] = np.array([w.width * 100 for w in ds], "u2")
-        S["deck_kind"] = np.array([int(w.cls == "rail") for w in ds], "u1")
+        S["deck_kind"] = np.array([{"rail": 1, "foot": 2}.get(w.cls, 0) for w in ds], "u1")
+        cs = np.array(bin_c.get((cx, cz), [])).reshape(-1, 4)
+        S["pier_xy"] = pack_xy(cs[:, :2], cx, cz, CHUNK)
+        S["pier_z"] = zq(cs[:, 2])
+        S["pier_r"] = np.rint(cs[:, 3] * 100).astype("u1")
 
         lines, attr, per_way, zs = [], [], [], []
         for i in way_tree.query(box, predicate="intersects"):
@@ -290,6 +300,7 @@ def main(name):
         digest.update(f.read_bytes())
         chunks.append([cx, cz])
 
+    overview.write(OUT / "overview.json", region, ways, woods, log)
     manifest = {
         "format": 1,
         "version": digest.hexdigest()[:12],
@@ -311,4 +322,4 @@ def main(name):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "kesklinn")
+    main(sys.argv[1] if len(sys.argv) > 1 else "tallinn")

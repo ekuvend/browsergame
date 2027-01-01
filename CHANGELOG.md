@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The whole mainland town: Lasnamäe, Mustamäe, Õismäe, Kopli, Pirita, Nõmme, Kakumäe and all between
+- Town map (Tab): click any street and start there. Small map in the corner (U)
+- Eight more start places, one in each big district
+- Buses on main streets. They call at the real bus stops
+- Footbridges with railings and stairs; columns under high bridges
+- Gamepad: analog steering and pedals, shake on a knock
+- What is behind you, or behind houses, is not drawn, and mostly not loaded: 30 to 70 % fewer triangles
+- Far fences no longer shimmer in a pattern
 - Snow is a mass that moves: the car pushes it, it piles up, slumps, gets pressed, breaks into lumps and keeps its shape
 - Light from sky photos; soft shadows that widen with height; mist with sun shafts and lamp cones; bloom and colour grade
 - Wet road, ice and sea mirror the street (screen-space rays plus a mirrored picture)

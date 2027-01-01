@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Everyday cars for the street sides: public/cars/fleet.glb.
 
-Five body types of no maker, from a few numbers each, in two levels of detail.
+Five body types of no maker, from a few numbers each, and a town bus, in two levels of detail.
 One mesh per level. Vertex alpha says what a face is made of, see KIND.
 """
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import fast_simplification
@@ -15,12 +16,13 @@ import shapely
 
 sys.path.insert(0, str(Path(__file__).parent))
 import e36  # noqa: E402
+from bus import Bus  # noqa: E402
 from build import OUT, Glb, index, soft_occlusion  # noqa: E402
 from shape import Shop, box, creased, front, gradient, mirror_x, outline, side, smax, smin, table, top, union  # noqa: E402
 
 #        kind -> (alpha, linear colour)
-KIND = {"matt": (0, (.012, .012, .013)), "tyre": (1, (.014, .014, .015)), "snow": (64, (.80, .85, .92)), "glass": (128, (.010, .014, .016)),
-        "lamp": (192, (.62, .66, .70)), "tail": (193, (.30, .012, .010)), "rim": (194, (.32, .33, .34)), "plate": (2, (.72, .73, .72)), "paint": (255, (1, 1, 1))}
+KIND = {"matt": (0, (.012, .012, .013)), "tyre": (1, (.014, .014, .015)), "snow": (64, (.80, .85, .92)), "glass": (128, (.010, .014, .016)), "cabin": (130, (.012, .016, .018)),
+        "lamp": (192, (.62, .66, .70)), "tail": (193, (.30, .012, .010)), "rim": (194, (.32, .33, .34)), "sign": (195, (.10, .05, .01)), "plate": (2, (.72, .73, .72)), "paint": (255, (1, 1, 1))}
 
 # length, width, height, wheelbase, ride, wheel, belt, bonnet front, cowl z, roof start, roof end, tail base, rear overhang, pillars, tumblehome
 CARS = {
@@ -33,8 +35,9 @@ CARS = {
 
 
 # Triangles per material
-BUDGET = {"near": {"paint": 3600, "glass": 420, "matt": 700, "snow": 900, "tyre": 900, "rim": 900, "lamp": 160, "tail": 160, "plate": 24},
-          "far": {"paint": 420, "glass": 90, "matt": 60, "snow": 150, "tyre": 190, "rim": 90, "lamp": 16, "tail": 16, "plate": 4}}
+BUDGET = {"near": {"paint": 3600, "glass": 420, "matt": 700, "snow": 900, "tyre": 900, "rim": 900, "lamp": 160, "tail": 160, "plate": 24, "sign": 60},
+          "far": {"paint": 420, "glass": 90, "matt": 60, "snow": 150, "tyre": 190, "rim": 90, "lamp": 16, "tail": 16, "plate": 4, "sign": 12}}
+MORE = {"bus": {"near": {"paint": 1700, "cabin": 700, "glass": 60, "matt": 900, "snow": 600}, "far": {"paint": 300, "cabin": 200, "glass": 20, "matt": 130}}}
 
 
 class Car:
@@ -132,7 +135,7 @@ def faces(shop, parts, car):
     out = []
     for s in parts:
         for kind, (p, n) in shop.faces(s).items():
-            if kind in ("glass", "lamp", "tail", "plate", "matt") and len(p):
+            if kind in ("glass", "cabin", "lamp", "tail", "plate", "sign", "matt") and len(p):
                 # Overlays: only their outer skin shows.
                 c = p.mean(1)
                 f = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
@@ -163,40 +166,52 @@ def thin(p, share, car, soft):
     return q, n
 
 
-def main():
-    t0, g = time.time(), Glb()
-    for name, spec in CARS.items():
-        car = Car(**spec)
-        for level, step, tol in (("near", .034, .0035), ("far", .085, .022)):
-            fs = faces(*car.solid(step, tol), car)
-            count = {k: sum(len(p) for q, p in fs if q == k) for k in KIND}
-            budget = BUDGET[level]
-            fs = [(k, *thin(p, min(1, budget.get(k, 200) / count[k]), car, k in ("paint", "glass", "lamp", "tail"))) for k, p in fs]
-            tris = np.concatenate([p for _, p, _ in fs])
-            ground = np.array([[[-6, 0, -6], [-6, 0, 6], [6, 0, 6]], [[-6, 0, -6], [6, 0, 6], [6, 0, -6]]], float)
-            P, N, C, T, base = [], [], [], [], 0
-            for kind, p, n in fs:
-                p, n = p.reshape(-1, 3), n.reshape(-1, 3)
-                p, n, ao, t = index(p, n, soft_occlusion([tris, ground], p, n, 64))
-                a, rgb = KIND[kind]
-                c = np.empty((len(p), 4), "u1")
-                # Square root keeps dark tones apart in 8 bits; the shader squares it.
-                c[:, :3] = np.round(np.sqrt(np.clip(np.outer(ao, rgb), 0, 1)) * 255)
-                c[:, 3] = a
-                P.append(p); N.append(n); C.append(c); T.append(t + base)
-                base += len(p)
-            p, n, c, t = map(np.concatenate, (P, N, C, T))
-            nq = np.zeros((len(n), 4), "i1")
-            nq[:, :3] = np.round(n * 127)
-            prim = {"attributes": {"POSITION": g.view(p.astype("f4"), 34962, 5126, "VEC3", bounds=True), "NORMAL": g.view(nq, 34962, 5120, "VEC3", True), "COLOR_0": g.view(c, 34962, 5121, "VEC4", True)},
-                    "indices": g.view(t.astype("u2").ravel(), 34963, 5123, "SCALAR"), "material": g.material("car")}
-            assert len(p) < 65536
+def make(job):
+    """Finished vertices and triangles of one body in one level of detail."""
+    name, level = job
+    t0, car = time.time(), all_cars()[name]
+    step, tol = {"near": (.034, .0035), "far": (.085, .022)}[level]
+    fs = faces(*car.solid(step, tol), car)
+    count = {k: sum(len(p) for q, p in fs if q == k) for k in KIND}
+    budget = BUDGET[level] | MORE.get(name, {}).get(level, {})
+    fs = [(k, *thin(p, min(1, budget.get(k, 200) / count[k]), car, k in ("paint", "glass", "cabin", "lamp", "tail", "sign"))) for k, p in fs]
+    tris = np.concatenate([p for _, p, _ in fs])
+    ground = np.array([[[-9, 0, -9], [-9, 0, 9], [9, 0, 9]], [[-9, 0, -9], [9, 0, 9], [9, 0, -9]]], float)
+    P, N, C, T, base = [], [], [], [], 0
+    for kind, p, n in fs:
+        p, n = p.reshape(-1, 3), n.reshape(-1, 3)
+        p, n, ao, t = index(p, n, soft_occlusion([tris, ground], p, n, 64))
+        a, rgb = KIND[kind]
+        c = np.empty((len(p), 4), "u1")
+        # Square root keeps dark tones apart in 8 bits; the shader squares it.
+        c[:, :3] = np.round(np.sqrt(np.clip(np.outer(ao, rgb), 0, 1)) * 255)
+        c[:, 3] = a
+        P.append(p); N.append(n); C.append(c); T.append(t + base)
+        base += len(p)
+    p, n, c, t = map(np.concatenate, (P, N, C, T))
+    nq = np.zeros((len(n), 4), "i1")
+    nq[:, :3] = np.round(n * 127)
+    print(f"{name}_{level}: {len(t)} triangles, {time.time() - t0:.0f} s", flush=True)
+    assert len(p) < 65536
+    return p.astype("f4"), nq, c, t.astype("u2").ravel(), {k: getattr(car, k) for k in ("L", "W", "H")}
+
+
+def all_cars():
+    return {name: Car(**spec) for name, spec in CARS.items()} | {"bus": Bus()}
+
+
+def main(out, *names):
+    jobs, g = [(n, lv) for n in all_cars() if not names or n in names for lv in ("near", "far")], Glb()
+    with ProcessPoolExecutor(3) as ex:
+        for (name, level), (p, n, c, t, size) in zip(jobs, ex.map(make, jobs)):
+            prim = {"attributes": {"POSITION": g.view(p, 34962, 5126, "VEC3", bounds=True), "NORMAL": g.view(n, 34962, 5120, "VEC3", True), "COLOR_0": g.view(c, 34962, 5121, "VEC4", True)},
+                    "indices": g.view(t, 34963, 5123, "SCALAR"), "material": g.material("car")}
             g.j["meshes"].append({"name": f"{name}_{level}", "primitives": [prim]})
-            g.j["nodes"].append({"name": f"{name}_{level}", "mesh": len(g.j["meshes"]) - 1, "extras": {k: spec[k] for k in ("L", "W", "H")}})
+            g.j["nodes"].append({"name": f"{name}_{level}", "mesh": len(g.j["meshes"]) - 1, "extras": size})
             g.j["scenes"][0]["nodes"].append(len(g.j["nodes"]) - 1)
-            print(f"{name}_{level}: {len(t)} triangles, {time.time() - t0:.0f} s", flush=True)
-    g.save(OUT / "fleet.glb")
+    g.save(out)
 
 
 if __name__ == "__main__":
-    main()
+    # Names after the file make only those, for a quick look.
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else OUT / "fleet.glb", *sys.argv[2:])

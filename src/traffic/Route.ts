@@ -83,6 +83,9 @@ export function turnInto(a: Link, b: Link): number {
   return Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
 }
 
+/** Buses keep to streets of this rank or bigger. */
+export const BUS_RANK = 3;
+
 /** Where a car is going: evenly spaced points along lanes and round corners. */
 export class Route {
   /** x, y, z, highest speed. */
@@ -98,7 +101,7 @@ export class Route {
   /** Bridge deck or ground under each point. */
   bridge: boolean[] = [];
 
-  constructor(link: Link, lane: number, at: number, private random: () => number) {
+  constructor(link: Link, lane: number, at: number, private random: () => number, private bus = false) {
     this.link = link;
     this.lane = Math.min(lane, link.lanes.length - 1);
     this.at = at;
@@ -152,7 +155,7 @@ export class Route {
     if (!options.length) return false;
     // Most people stay on the bigger street.
     const wrong = (a: number) => (a > 0.5 && this.lane > 0) || (a < -0.5 && this.lane < l.lanes.length - 1) ? 0.01 : 1;
-    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * wrong(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))));
+    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * wrong(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))) * (this.bus && o.rank > BUS_RANK ? 0.001 : 1));
     let roll = this.random() * weight.reduce((a, b) => a + b, 0), next = options[0];
     for (let i = 0; i < options.length; i++) if ((roll -= weight[i]) <= 0) { next = options[i]; break; }
 
@@ -160,7 +163,7 @@ export class Route {
     // Turn right from the right lane into the right lane, left from and into the left.
     const lane = angle > 0.5 ? 0 : angle < -0.5 ? next.lanes.length - 1 : Math.min(this.lane, next.lanes.length - 1);
     const there = laneLine(next, lane), bend = Math.tan(Math.min(Math.abs(angle), 2.2) / 2);
-    const wide = Math.abs(angle) < 0.15 && l.lanes[this.lane] === next.lanes[lane] ? 0.5 : 3 + 6 * bend;
+    const wide = Math.abs(angle) < 0.15 && l.lanes[this.lane] === next.lanes[lane] ? 0.5 : (3 + 6 * bend) * (this.bus ? 1.5 : 1);
     const cut = Math.max(this.at, here.length - Math.min(wide + (angle > 0 ? 1.5 : 0), here.length * 0.45)), into = Math.min(wide + (angle > 0 ? 1.5 : 0), there.length * 0.45);
     this.follow(this.at, cut);
     const enter = Math.min(this.end, this.end + here.length - cut - mouth(l, this.lane)), p = this.tip(here, cut), q = this.tip(there, into);

@@ -8,18 +8,16 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Planned (next)
 
-- [ ] Lane counts and turn lanes from OSM. Overpass resets the connection from the build machine; try another extract
+- [ ] Lane counts and turn lanes from OSM. Overpass and Geofabrik both reset the connection from the build machine
 - [ ] Cheaper ground shader: it is about 70 % of a medium frame in software. First measure on a real GPU
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
-- [ ] Signals: match real phases and the 44 junction approaches without room for a pole
-- [ ] Merge manifests, so several regions can be built side by side
-- [ ] Next regions: Lasnamäe, Mustamäe, Kopli, Pirita
-- [ ] Pedestrian bridges over streets
-- [ ] Gamepad input
+- [ ] Signals: match real phases and the 111 junction approaches without room for a pole
+- [ ] Aegna island, and the roads just outside the town border
+- [ ] Stone walls of the Laagna tee canal; now they are snow slopes
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
 - [ ] Better own figures for people. The fallback is plain
-- [ ] Traffic: overtaking, buses and trams, lane choice by turn arrows
+- [ ] Traffic: overtaking, trams, lane choice by turn arrows
 - [ ] People: stops, doors, dogs, bags
 
 ## Testing
@@ -32,11 +30,20 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] E36 sound, heard by a person. Tests check pitch and level only
 - [ ] E36 gearbox and clutch feel
 - [ ] Firefox and Safari
+- [ ] Gamepad with a real controller. Only simulated input was tested
+- [ ] Bus sound: buses sound like cars
 - [ ] Traffic and people, played by a person: is it fair, is it too full
 - [ ] Sound of passing cars, heard by a person. Checked only that it runs
 
 ## Completed
 
+- [x] Whole mainland Tallinn in one region (street check of 1,240 km, furniture check, pictures in eight districts)
+- [x] Town map and small map, start anywhere (browser check, pictures)
+- [x] Buses with stops (5-minute traffic test, pictures)
+- [x] Footbridges, stairs, railings, columns (deck check, pictures)
+- [x] Gamepad input (tests with simulated input)
+- [x] Hide and unload what is out of sight (tests, pixel comparison, triangle counts)
+- [x] Far fences: soft edge in place of a pattern
 - [x] Snow moves as a mass: pushed, piled, pressed, slides (tests, pictures)
 - [x] Sky-photo light, soft shadows, mist with sun shafts, bloom, colour grade (pictures)
 - [x] Mirrors on wet road and ice: screen rays and a planar picture (pictures)
@@ -89,7 +96,7 @@ A task moves to Completed only after a test or a look at the running game.
 ## Known Issues
 
 - E36 body is cut by script from measured outlines. It is close, not a scan. No badges, on purpose
-- Wall materials after a neighbour are guesses: 6 710 houses. Two in three houses have no mapped floor count
+- Wall materials after a neighbour are guesses: 13 334 houses. Two in three houses have no mapped floor count
 - Rooms behind windows show on medium and high only
 - Two traffic cars may touch now and then, about one pair in 5 minutes with 40 cars
 - Traffic follows lane counts by rule, so some junctions have fewer lanes than real
@@ -103,11 +110,10 @@ A task moves to Completed only after a test or a look at the running game.
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
 - 21 wall corners still have ground above the stated level (worst 4 m)
 - Signal places follow map nodes and the kerb. Pole types and phases are rules, not surveyed
-- 2 rough steps left, both on Rohu (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- 2 rough steps left, both on Rohu. The check also names one on the Paldiski mnt bridge: its ray slips through a seam, the deck is whole (`ROAD_REPORT=out npx vitest run tests/town`)
 - Tunnels are open cuts
-- Footbridges are missing
+- Stairs of footbridges are placed by rule
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
-- Far fences shimmer in a fine pattern
 - Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
 - Trams, rails and crossings are drawn but have no function
 
