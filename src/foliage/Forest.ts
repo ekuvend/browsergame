@@ -61,8 +61,7 @@ export class Forest {
         target.scissor.copy(target.viewport);
         target.scissorTest = true;
         renderer.setRenderTarget(target);
-        // Clear pixels hold the colour of the plant, or far mipmaps turn black.
-        renderer.setClearColor(new THREE.Color(...(kind === 'conifer' ? [0.36, 0.42, 0.39] : [0.60, 0.59, 0.60]) as [number, number, number]), 0);
+        renderer.setClearColor(0x000000, 0);
         renderer.clear();
         renderer.render(scene, eye);
       }

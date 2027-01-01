@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { seaMaterial } from './materials/sea';
 import type { Quality } from '../config/quality';
 import type { System } from '../engine/Loop';
 import { NIGHT_GLSL, type NightLights } from './NightLights';
@@ -41,7 +42,7 @@ export class Environment implements System {
   /** Light that hangs in the air: what flakes and snow dust are lit by. */
   readonly air = { value: new THREE.Color() };
 
-  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer, private night: NightLights, baseUrl: string) {
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer, private night: NightLights, noise: THREE.Texture, baseUrl: string) {
     if (!quality.post) {
       scene.fog = this.fog = new THREE.Fog(0xffffff, 60, quality.viewRadius);
       scene.add((this.hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1)));
@@ -74,7 +75,7 @@ export class Environment implements System {
     this.small.add(this.dome, this.floor);
     this.pmrem = new THREE.PMREMGenerator(renderer);
 
-    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x17242c, roughness: 0.16, metalness: 0 }));
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), seaMaterial(noise, night, !!quality.post));
     this.sea.position.y = -0.35;
     scene.add(this.sea);
 

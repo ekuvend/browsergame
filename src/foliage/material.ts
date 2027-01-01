@@ -150,7 +150,9 @@ export function cardMaterial(kind: keyof typeof BAKED, rich: boolean, night: Nig
         if (cover(t) < 0.42) discard;
         // Near the border both stand there, each in its own share of the pixels.
         if (vFar < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFar) discard;
-        diffuseColor.rgb = t.rgb * t.rgb * (0.88 + 0.24 * vMood);`)
+        // Filtering mixed in empty black; the share of plant says how much.
+        vec3 own = min(t.rgb / max(t.a, 0.05), 1.0);
+        diffuseColor.rgb = own * own * (0.88 + 0.24 * vMood);`)
       .replace(...ROUND).replace(...DULL);
     night.patch(s);
   };

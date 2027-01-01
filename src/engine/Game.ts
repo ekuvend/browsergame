@@ -95,7 +95,7 @@ export class Game {
     this.rear = new RearView(M3, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
     view.cockpit.add(this.rear.group);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
-    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night, baseUrl));
+    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night, this.world.noise, baseUrl));
     this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
     this.powder = new Powder(this.vehicle, view.wear, this.quality.powder, env.air, this.world.night, env.shadows);
     this.vapour = new Vapour(this.vehicle, env.air, this.world.night);
