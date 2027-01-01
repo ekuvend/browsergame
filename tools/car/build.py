@@ -42,6 +42,24 @@ def index(p, n, c):
     return p[first], n[first], c[first], t
 
 
+def soft_occlusion(groups, p, n, rays=128):
+    """One answer per point and side, then evened out along the edges: corners
+    that guess on their own make a smooth panel look like crumpled paper."""
+    key = np.column_stack([np.round(p * 1e4), np.round(n * 4)]).astype("i8")
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.ravel()
+    ao = occlusion(groups, p[first], n[first], rays)
+    tri = inv.reshape(-1, 3)
+    a = np.concatenate([tri[:, 0], tri[:, 1], tri[:, 2], tri[:, 1], tri[:, 2], tri[:, 0]])
+    b = np.concatenate([tri[:, 1], tri[:, 2], tri[:, 0], tri[:, 0], tri[:, 1], tri[:, 2]])
+    # Short edges count most, or a long sliver smears the shade across a panel.
+    w = 1 / (np.linalg.norm(p[first][a] - p[first][b], axis=1) + .004)
+    total = np.bincount(a, w, len(first))
+    for _ in range(3):
+        ao = .4 * ao + .6 * np.bincount(a, w * ao[b], len(first)) / np.maximum(total, 1e-9)
+    return ao[inv]
+
+
 class Glb:
     def __init__(self):
         self.bin = bytearray()
@@ -77,7 +95,7 @@ class Glb:
         prims, count = [], 0
         for mat, (p, n) in sorted(faces.items()):
             p, n = p.reshape(-1, 3), n.reshape(-1, 3)
-            ao = occlusion(scene, p, n) if scene is not None else np.ones(len(p))
+            ao = soft_occlusion(scene, p, n) if scene is not None else np.ones(len(p))
             p, n, ao, t = index(p, n, ao)
             count += len(t)
             nq = np.zeros((len(n), 4), "i1")

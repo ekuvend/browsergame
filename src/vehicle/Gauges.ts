@@ -19,7 +19,7 @@ export class Gauges {
     this.ctx = live.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(live);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.129), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: true }));
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.338, 0.112), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: true }));
   }
 
   private dials(c: CanvasRenderingContext2D): void {

@@ -15,7 +15,7 @@ import shapely
 
 sys.path.insert(0, str(Path(__file__).parent))
 import e36  # noqa: E402
-from build import OUT, Glb, index, occlusion  # noqa: E402
+from build import OUT, Glb, index, soft_occlusion  # noqa: E402
 from shape import Shop, box, creased, front, gradient, mirror_x, outline, side, smax, smin, table, top, union  # noqa: E402
 
 #        kind -> (alpha, linear colour)
@@ -177,7 +177,7 @@ def main():
             P, N, C, T, base = [], [], [], [], 0
             for kind, p, n in fs:
                 p, n = p.reshape(-1, 3), n.reshape(-1, 3)
-                p, n, ao, t = index(p, n, occlusion([tris, ground], p, n, 32))
+                p, n, ao, t = index(p, n, soft_occlusion([tris, ground], p, n, 64))
                 a, rgb = KIND[kind]
                 c = np.empty((len(p), 4), "u1")
                 # Square root keeps dark tones apart in 8 bits; the shader squares it.

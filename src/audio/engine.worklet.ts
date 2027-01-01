@@ -1,4 +1,4 @@
-import { EngineSynth } from './EngineSynth';
+import { EngineSynth, type EngineVoice } from './EngineSynth';
 
 /** Names that exist only on the audio thread. */
 declare const sampleRate: number;
@@ -14,9 +14,9 @@ class EngineProcessor extends AudioWorkletProcessor {
 
   private synth: EngineSynth;
 
-  constructor(options: { processorOptions: { cylinders: number } }) {
+  constructor(options: { processorOptions: { cylinders: number; voice?: EngineVoice } }) {
     super(options);
-    this.synth = new EngineSynth(sampleRate, options.processorOptions.cylinders);
+    this.synth = new EngineSynth(sampleRate, options.processorOptions.cylinders, options.processorOptions.voice);
   }
 
   process(_: unknown, outputs: Float32Array[][], p: Record<string, Float32Array>): boolean {

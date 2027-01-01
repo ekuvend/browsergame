@@ -20,6 +20,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c3cad6; }
 .help dt { font-weight: 700; } .help dd { margin: 0; opacity: 0.85; }
 .help.gone { display: none; }
 .credits { position: absolute; left: 32px; right: 260px; bottom: 8px; font-size: 10px; opacity: 0.75; }
+.bench { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); margin: 0; padding: 20px 24px; background: rgb(24 32 44 / 0.86); font: 13px/1.5 ui-monospace, monospace; white-space: pre; user-select: text; pointer-events: auto; }
 .debug { position: absolute; right: 32px; top: 24px; padding: 12px 14px; background: rgb(24 32 44 / 0.72);
   font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; text-shadow: none; }
 .cover { position: absolute; inset: 0; display: grid; place-content: center; text-align: center;

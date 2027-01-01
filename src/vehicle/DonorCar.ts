@@ -144,8 +144,8 @@ export async function loadDonor(url: string, own: CarMaterials, radius: number, 
     });
   };
   const paint = own.paint.clone() as THREE.MeshPhysicalMaterial, trim = own.trim.clone();
-  grime(paint, { dirt: 0.45, night, wear, cover: true });
-  grime(trim, { dirt: 0.45, night, wear });
+  grime(paint, { dirt: 0.72, night, wear, cover: true });
+  grime(trim, { dirt: 0.72, night, wear });
   const made = new Map<string, THREE.Material>();
   const materialFor = (b: Batch): THREE.Material => {
     const old = made.get(b.kind);

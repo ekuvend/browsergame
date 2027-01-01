@@ -75,7 +75,7 @@ export class CarSound implements System {
     this.cabin = gain(0.16, this.master);
     echo.connect(this.cabin);
 
-    this.engine = new AudioWorkletNode(ctx, 'engine', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { cylinders: this.vehicle.spec.engine.cylinders } });
+    this.engine = new AudioWorkletNode(ctx, 'engine', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { cylinders: this.vehicle.spec.engine.cylinders, voice: this.vehicle.spec.engine.voice } });
     this.engineGain = gain(0.5, this.shell);
     this.engine.connect(this.engineGain);
     this.engineGain.connect(echo);

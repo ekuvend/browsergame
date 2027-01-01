@@ -62,7 +62,7 @@ export class VehicleView {
     this.contact.scale.set(s.body.width * 1.25, 1, s.body.length * 1.12);
     this.contact.position.z = mid;
     this.gauges = new Gauges(vehicle);
-    this.gauges.mesh.position.set(-0.36, 0.928, -0.262);
+    this.gauges.mesh.position.set(-0.36, 0.918, -0.276);
     this.gauges.mesh.rotation.x = -0.18;
     this.shell.add(this.gauges.mesh);
     this.eye.copy(this.seat).add(this.shell.position);

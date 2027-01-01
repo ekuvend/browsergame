@@ -20,6 +20,8 @@ export const M3: VehicleSpec = {
   engine: {
     torque: [[700, 150], [1500, 235], [2500, 292], [3600, 320], [4800, 314], [5900, 304], [7000, 287], [7300, 268], [7700, 200]],
     idle: 850, redline: 7250, inertia: 0.15, braking: 74, clutch: 560, efficiency: 0.92, cylinders: 6,
+    // One throttle per cylinder: the intake howls, and the twin pipes rasp near the top.
+    voice: { top: 7250, intake: 1.9, throat: 455, rasp: 1.6, box: [104, 282, 760], pipes: [0.0034, 0.0038, 0.0121], even: 0.05 },
   },
   topSpeed: 250 / 3.6,
   dials: { speed: 280, rpm: 8 },

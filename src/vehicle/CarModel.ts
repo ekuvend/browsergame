@@ -63,14 +63,17 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
         float low = 1.0 - smoothstep(0.18, 0.78 + gA * 0.25, vCar.y);
         float tail = smoothstep(1.7, 2.3, vCar.z) * 0.55;
         float film = clamp((low * 0.85 + tail + 0.05) * (0.55 + 0.6 * gA) + (gB - 0.5) * 0.35 * (low + tail) + (gC - 0.55) * 0.12, 0.0, 1.0) * dirt;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.165, 0.155), film * 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.125, 0.115), vec3(0.34, 0.34, 0.335), smoothstep(0.25, 0.75, vCar.y + (gA - 0.5) * 0.4)), film * 0.8);
         // Powder: on the tail, behind each wheel, on the nose after a snow bank.
         float behind = max(smoothstep(-1.15, -0.75, vCar.z) * smoothstep(0.3, -0.6, vCar.z), smoothstep(1.5, 1.9, vCar.z));
         float where = uWear.x * smoothstep(1.55, 2.2, vCar.z) * (1.15 - 0.55 * smoothstep(0.45, 1.05, vCar.y))
           + uWear.y * behind * (1.0 - smoothstep(0.35, 0.95, vCar.y)) + uWear.z * smoothstep(-1.75, -2.1, vCar.z) * 1.2;
+        float tall_ = 0.0;
         float snowy = smoothstep(0.38, 0.75, where + (gA - 0.5) * 0.5 + (gB - 0.5) * 0.35 + (gC - 0.5) * 0.15) * step(0.02, where);
         ${cover ? `float big = gn(vCar * vec3(2.1, 1.0, 1.7) + 7.0), flat_ = smoothstep(0.78, 0.94, normalize(vFace).y) * smoothstep(0.78, 0.9, vCar.y);
-        snowy = max(snowy, smoothstep(0.47, 0.56, flat_ * (0.26 + 0.6 * big + 0.2 * gA + 0.14 * gB)));` : ''}
+        float fine = 1.0 - smoothstep(0.3, 1.2, fwidth(vCar.x) * 60.0);
+        float lies = flat_ * (0.30 + 0.62 * big + 0.20 * gA + (gn(vCar * vec3(17.0, 9.0, 17.0)) - 0.5) * 0.16 + (gB - 0.5) * 0.06 * fine);
+        snowy = max(snowy, smoothstep(0.44, 0.60, lies)); tall_ = 0.010 * smoothstep(0.44, 0.72, lies) + 0.0016 * (gn(vCar * vec3(33.0)) - 0.5) * smoothstep(0.5, 0.6, lies);` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90), snowy);
         film = max(film, snowy);
         roughnessFactor = mix(roughnessFactor, 0.92, film);
@@ -79,6 +82,14 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
         float fade_ = 1.0 - smoothstep(0.3, 1.0, fwidth(vCar.y) * 90.0);
         diffuseColor.rgb *= mix(1.0, 0.62 + 1.1 * pr.x * pr.y * 4.0 + 0.3 * pr.y, fade_);` : ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - ${wheeled ? 'max(film * 0.7, packed_)' : 'film'};`)
+      .replace('#include <normal_fragment_maps>', wheeled ? '#include <normal_fragment_maps>' : `#include <normal_fragment_maps>
+        {
+          // Snow on the panels has thickness: its rim catches the light.
+          vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          vec3 up_ = sign(det) * (dFdx(tall_) * r1 + dFdy(tall_) * r2);
+          normal = normalize(abs(det) * normal + clamp(up_, -abs(det) * 1.5, abs(det) * 1.5));
+        }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
           material.clearcoat *= 1.0 - film;
@@ -99,7 +110,7 @@ export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMat
   const m: CarMaterials = {
     paint,
     trim: std(0x16181a, 0.72), gap: std(0x050506, 0.95), chrome: std(0xc9ced2, 0.18, 1), chrome2: std(0x3a3d40, 0.4, 0.5),
-    interior: std(0x55575b, 0.85), seat: std(0x44474c, 0.95), plate: std(0xe8e9e6, 0.5),
+    interior: std(0x46484c, 0.78), seat: std(0x44474c, 0.95), plate: std(0xe8e9e6, 0.5),
     headlight: std(0xe6eaee, 0.13, 0.75, { emissive: 0xfff1d6, emissiveIntensity: 0 }), bulb: std(0xdfe6ec, 0.1, 0.2, { emissive: 0xfff1d6, emissiveIntensity: 0 }),
     housing: std(0x5b6064, 0.35, 0.5),
     tail: lamp(0x7d0806, 0.18), amber: lamp(0xa83c04, 0.03), reverse: lamp(0xb9bec1),
@@ -112,10 +123,18 @@ export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMat
   for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], { dirt: d.dirt * (dirty[k] ?? 0), night, prisms: k === 'tail' || k === 'amber' || k === 'reverse', wear });
   // Light that enters through the windows bounces around the cabin; the sky map alone leaves it black.
   for (const k of ['interior', 'seat']) {
-    const base = m[k].onBeforeCompile, key = m[k].customProgramCacheKey();
+    // Dirt brings its own noise along.
+    const base_ = d.dirt * (dirty[k] ?? 0) > 0, base = m[k].onBeforeCompile, key = m[k].customProgramCacheKey();
     m[k].onBeforeCompile = (s, r) => {
       base(s, r);
-      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 3.2;');
+      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 3.2;')
+        // Grained plastic, woven cloth. Fades before it can flicker.
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float w_ = 1.0 - smoothstep(0.25, 0.9, length(fwidth(vSkin)) * ${k === 'seat' ? '420.0' : '520.0'});
+            vec3 q_ = vSkin * ${k === 'seat' ? 'vec3(420.0, 900.0, 420.0)' : '520.0'};
+            normal = normalize(normal + w_ * 0.16 * (vec3(gn(q_), gn(q_ + 31.0), gn(q_ + 67.0)) - 0.5)); }`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vSkin;${base_ ? '' : NOISE_GLSL}`);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
     };
     m[k].customProgramCacheKey = () => key + 'in';
   }
@@ -217,9 +236,11 @@ const cache = new Map<string, Promise<CarModel>>();
 
 export function loadCar(url: string): Promise<CarModel> {
   if (!cache.has(url)) cache.set(url, new GLTFLoader().loadAsync(url).then((f) => {
+    // Dash, doors and wheel are moulded with their own normals; only the shell needs new ones.
+    const moulded = (o: THREE.Object3D | null): boolean => !!o && (/^(cabin|steering)/.test(o.name) || moulded(o.parent));
     f.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh && (mesh.material as THREE.Material).name === 'interior') mesh.geometry = smoothHeadliner(toCreasedNormals(mesh.geometry, 0.7));
+      if (mesh.isMesh && (mesh.material as THREE.Material).name === 'interior') mesh.geometry = moulded(mesh) ? mesh.geometry : smoothHeadliner(toCreasedNormals(mesh.geometry, 0.7));
     });
     return new CarModel(new Map(f.scene.children.map((c) => [c.name, c])));
   }));

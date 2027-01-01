@@ -3,6 +3,7 @@ import { CarSound } from '../audio/CarSound';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { SPAWNS, type Spawn } from '../config/game';
 import type { Quality } from '../config/quality';
+import { Bench } from '../debug/Bench';
 import { DebugPanel } from '../debug/DebugPanel';
 import { Clods } from '../fx/Clods';
 import { Powder } from '../fx/Powder';
@@ -14,6 +15,7 @@ import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Environment } from '../render/Environment';
 import type { Movers } from '../render/post/Movers';
 import { PostPipeline } from '../render/PostPipeline';
+import { GpuTimer } from '../render/GpuTimer';
 import { RearView } from '../render/RearView';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Town } from '../traffic/Town';
@@ -45,6 +47,8 @@ export class Game {
   private vapour!: Vapour;
   private device!: InputDevice;
   private governor!: QualityGovernor;
+  private gpu!: GpuTimer;
+  private bench: Bench | null = null;
   private view!: VehicleView;
   private env!: Environment;
   private post: PostPipeline | null = null;
@@ -137,12 +141,14 @@ export class Game {
     };
     const systems: System[] = [rules, this.world, this.chase, env, this.sound];
     this.loop = new Loop(systems, step, (dt) => this.render(dt));
-    this.governor = new QualityGovernor(this.quality, (scale, radius) => {
+    this.gpu = new GpuTimer(this.renderer);
+    this.governor = new QualityGovernor(this.quality, (scale, radius, thrift) => {
+      if (this.post) this.post.thrift = thrift;
       this.world.viewRadius = radius;
       env.setViewRadius(radius);
       this.resize(scale);
     });
-    this.debug = new DebugPanel(this.ui, this.renderer, this.loop, this.world, this.vehicle, this.governor);
+    this.debug = new DebugPanel(this.ui, this.renderer, this.loop, this.world, this.vehicle, this.governor, this.gpu);
     systems.push(this.debug);
     env.setViewRadius(this.quality.viewRadius);
     this.events.on('street', ({ name }) => this.hud.setStreet(name));
@@ -150,7 +156,16 @@ export class Game {
     window.addEventListener('resize', () => this.resize(this.governor.scale));
     this.resize(1);
     this.goTo(SPAWNS[0]);
+    if (new URLSearchParams(location.search).has('bench')) this.startBench(env);
     this.loop.start();
+  }
+
+  private startBench(env: Environment): void {
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    this.bench = new Bench(this.ui, {
+      go: (s) => this.goTo(s), time: (i) => env.setTime(i, true), ready: () => !this.pendingSpawn && this.world.stats.pending === 0, cpuMs: () => this.loop.cpuMs,
+      card: () => (info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'graphics card not told'),
+    }, this.gpu, `quality ${new URLSearchParams(location.search).get('q') ?? 'medium'}, ${this.renderer.domElement.width} x ${this.renderer.domElement.height}`);
   }
 
   private resize(scale: number): void {
@@ -193,8 +208,15 @@ export class Game {
   }
 
   private render(dt: number): void {
-    if (!this.pendingSpawn) this.governor.frame(dt);
+    if (this.bench) this.bench.frame(dt);
+    else if (!this.pendingSpawn) this.governor.frame(dt);
     this.renderer.info.reset();
+    this.gpu.begin();
+    this.draw(dt);
+    this.gpu.end();
+  }
+
+  private draw(dt: number): void {
     this.time += dt;
     if (this.chase.inside) {
       this.rear.haze = this.env.now.haze;

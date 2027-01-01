@@ -1,4 +1,6 @@
 /** All that makes one car differ from another. New car = new spec file. */
+import type { EngineVoice } from '../audio/EngineSynth';
+
 export interface VehicleSpec {
   id: string;
   name: string;
@@ -34,6 +36,8 @@ export interface VehicleSpec {
     /** Share of torque that survives gearbox and final drive. */
     efficiency: number;
     cylinders: number;
+    /** Character of the sound. Left out: a tired road car with one throttle. */
+    voice?: EngineVoice;
   };
   /** Forward ratios, first to last. */
   gears: number[];

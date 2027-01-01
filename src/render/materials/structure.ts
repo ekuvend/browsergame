@@ -271,10 +271,12 @@ const FACADE = /* glsl */ `
     vec4 t = texture2D(uNoise, vPlan / 9.3);
     float slow = texture2D(uNoise, vPlan / 61.0).r, grain = texture2D(uNoise, vPlan / 0.71).g;
     vec3 tar = vec3(0.095, 0.096, 0.10) * (0.85 + 0.35 * slow) * (1.0 + (grain - 0.5) * 0.6 * crisp);
-    float lane = abs(fract((abs(u) + 0.2) / 3.5) - 0.5) * 3.5, wheel = 1.0 - smoothstep(0.2, 0.5, abs(lane - 0.76));
+    float lane = abs(fract((abs(u) + 0.2) / 3.5) - 0.5) * 3.5 + (texture2D(uNoise, vPlan / 37.0).g - 0.5) * 0.5;
+    // The tracks wander, widen and fade, like on the streets.
+    float wheel = (1.0 - smoothstep(0.10, 0.62, abs(lane - 0.76))) * (0.25 + 0.75 * smoothstep(0.3, 0.7, slow * 0.55 + t.b * 0.45));
     float slush = clamp(smoothstep(0.35, 0.7, t.r * 0.6 + slow * 0.5) - wheel * 0.4, 0.0, 1.0);
-    slush = max(slush * 0.55, smoothstep(len - 1.5, len - 0.7, abs(u) + (t.a - 0.5) * 0.6));
-    col = mix(tar * mix(1.3, 0.8, wheel), vec3(0.30, 0.305, 0.32) * (0.8 + 0.4 * t.a), slush);
+    slush = max(slush * 0.34, smoothstep(len - 1.5, len - 0.7, abs(u) + (t.a - 0.5) * 0.6));
+    col = mix(tar * mix(1.12, 0.86, wheel), vec3(0.30, 0.305, 0.32) * (0.8 + 0.4 * t.a), slush);
   }`;
 
 function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Texture, fence: boolean, rich: boolean): void {

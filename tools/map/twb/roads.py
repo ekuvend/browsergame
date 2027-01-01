@@ -160,6 +160,13 @@ def fit_widths(ways, paths, buildings):
             w.width = min(w.width, max(2 * (np.percentile(dist(bt), 25) - 0.4), 3.0))
 
 
+def _beside(w, cut):
+    """The road runs along a tunnel and lies partly on top of it."""
+    over = shapely.intersection(shapely.buffer(w.line, w.width / 2, cap_style="flat"),
+                                shapely.buffer(cut.line, cut.width / 2, cap_style="flat"))
+    return shapely.area(over) > 12.0
+
+
 def split_over_cuts(ways):
     """Ground-level ways that cross a tunnel become decks there.
 
@@ -174,7 +181,7 @@ def split_over_cuts(ways):
     for w in ways:
         hits = [] if w.cut or w.deck else [
             i for i in tree.query(w.line, predicate="intersects")
-            if cuts[i].line.crosses(w.line)]
+            if cuts[i].line.crosses(w.line) or _beside(w, cuts[i])]
         if not hits:
             out.append(w)
             continue

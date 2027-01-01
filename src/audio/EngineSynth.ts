@@ -5,6 +5,25 @@ export interface EngineNote {
   load: number;
 }
 
+/** What makes one engine sound unlike another. */
+export interface EngineVoice {
+  /** Revs where it is loudest, 1/min. */
+  top: number;
+  /** Strength and pitch of the air rushing in. */
+  intake: number;
+  throat: number;
+  /** Strength of the hard upper notes under load. */
+  rasp: number;
+  /** Three notes of the silencer, Hz. */
+  box: [number, number, number];
+  /** Echo times of both manifolds and the long pipe, s. */
+  pipes: [number, number, number];
+  /** How unlike each other the cylinders are. */
+  even: number;
+}
+
+const ROAD: EngineVoice = { top: 6500, intake: 1, throat: 330, rasp: 1, box: [92, 236, 610], pipes: [0.0041, 0.0047, 0.0136], even: 0.10 };
+
 /** A pipe: a delay line with a dull, sign-turning echo at its open end. */
 class Pipe {
   private line: Float32Array;
@@ -68,16 +87,16 @@ export class EngineSynth {
   private pop = 0;
   private seed = 20011;
 
-  constructor(private rate: number, private cylinders = 6) {
+  constructor(private rate: number, private cylinders = 6, private voice: EngineVoice = ROAD) {
     this.age = new Float64Array(cylinders).fill(1e3);
     this.size = new Float64Array(cylinders);
     // No two cylinders of an old engine are alike.
-    this.strength = Array.from({ length: cylinders }, (_, i) => 1 + 0.10 * Math.sin(i * 2.4 + 0.7));
-    this.manifolds = [new Pipe(0.0041, rate, 0.42, 0.5), new Pipe(0.0047, rate, 0.42, 0.45)];
-    this.tail = new Pipe(0.0136, rate, 0.5, 0.22);
-    this.box = [new Band(92, 0.7, rate), new Band(236, 0.55, rate), new Band(610, 0.8, rate)];
-    this.intake = new Band(330, 0.35, rate);
-    this.airbox = new Band(1150, 0.6, rate);
+    this.strength = Array.from({ length: cylinders }, (_, i) => 1 + voice.even * Math.sin(i * 2.4 + 0.7));
+    this.manifolds = [new Pipe(voice.pipes[0], rate, 0.42, 0.5), new Pipe(voice.pipes[1], rate, 0.42, 0.45)];
+    this.tail = new Pipe(voice.pipes[2], rate, 0.5, 0.22);
+    this.box = [new Band(voice.box[0], 0.7, rate), new Band(voice.box[1], 0.55, rate), new Band(voice.box[2], 0.8, rate)];
+    this.intake = new Band(voice.throat, 0.35, rate);
+    this.airbox = new Band(voice.throat * 3.5, 0.6, rate);
     this.rattle = new Band(3300, 0.5, rate);
   }
 
@@ -87,12 +106,12 @@ export class EngineSynth {
   }
 
   render(out: Float32Array, note: EngineNote): void {
-    const dt = 1 / this.rate, n = this.cylinders, gap = 2 / n;
+    const dt = 1 / this.rate, n = this.cylinders, { top, intake, rasp } = this.voice, gap = 2 / n;
     const ease = 1 - Math.exp(-dt * 90);
     for (let i = 0; i < out.length; i++) {
       this.rpm += (note.rpm - this.rpm) * ease;
       this.load += (note.load - this.load) * ease;
-      const gas = Math.max(0, this.load), over = Math.max(0, -this.load), rev = this.rpm / 6500;
+      const gas = Math.max(0, this.load), over = Math.max(0, -this.load), rev = this.rpm / top;
       this.wander += (this.noise() - this.wander) * 0.0006;
       const turnsPerSample = (this.rpm / 60) * dt * (1 + this.wander * 0.25 * (1 - rev));
       this.turn += turnsPerSample;
@@ -130,9 +149,9 @@ export class EngineSynth {
       const end = this.tail.step(pipe * 0.6) + pipe * 0.35;
       const low = this.box[0].step(end), mid = this.box[1].step(end), high = this.box[2].step(end);
       this.soft += (end - this.soft) * 0.10;
-      const exhaust = low * 1.0 + mid * (0.42 + 0.35 * gas) + high * (0.10 + 0.30 * gas * rev) + this.soft * 0.35;
+      const exhaust = low * 1.0 + mid * (0.42 + 0.35 * gas) + high * (0.10 + 0.30 * rasp * gas * rev * rev ** (rasp - 1)) + this.soft * 0.35;
       const throat = suck * (0.25 + 0.75 * gas) * (0.3 + rev);
-      const air = this.intake.step(throat + hiss * throat * 0.5) * (0.12 + 0.55 * gas) + this.airbox.step(hiss * throat) * 0.10 * (0.3 + gas);
+      const air = this.intake.step(throat + hiss * throat * 0.5) * (0.12 + 0.55 * gas) * intake + this.airbox.step(hiss * throat) * 0.10 * (0.3 + gas) * intake;
       const valves = this.rattle.step(hiss * (0.3 + 0.7 * Math.max(0, Math.sin(this.turn * Math.PI * n)))) * 0.02 * (0.5 + rev);
       const x = exhaust * (0.75 + 0.35 * rev) + air + valves;
       this.dc += (x - this.dc) * 0.0015;
