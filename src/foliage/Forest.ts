@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Crowd } from '../render/Crowd';
+import type { Sight } from '../render/Sight';
 import type { NightLights } from '../render/NightLights';
 import { bareTree, foliagePicture, shrub, spruceTree } from './grow';
 import { BAKED, COLUMNS, foliageUniforms, plantBake, plantDice, plantMaterial, plantShadow } from './material';
@@ -16,7 +18,7 @@ export interface Grove { x: number; z: number; kind: PlantKind; props: Float32Ar
  * pictures are taken from the models at start, so the change does not show.
  */
 export class Forest {
-  private meshes: { kind: PlantKind; mesh: THREE.InstancedMesh }[] = [];
+  private meshes: { kind: PlantKind; mesh: THREE.InstancedMesh; crowd: Crowd }[] = [];
   private last = new THREE.Vector3(Infinity, 0, 0);
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -35,11 +37,9 @@ export class Forest {
       const mesh = new THREE.InstancedMesh(g, look, ROOM[kind]);
       mesh.customDepthMaterial = shadow;
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      mesh.visible = false;
       scene.add(mesh);
-      this.meshes.push({ kind, mesh });
+      const [w, h] = CARD[kind];
+      this.meshes.push({ kind, mesh, crowd: new Crowd(mesh, [], Math.hypot(w, h) / 2, h / 2, h) });
     }
   }
 
@@ -86,7 +86,7 @@ export class Forest {
     if (!this.reach || eye.distanceToSquared(this.last) < 4) return;
     this.last.copy(eye);
     foliageUniforms.uGrove.value.set(eye.x, eye.y, eye.z, this.reach);
-    for (const { mesh } of this.meshes) mesh.count = 0;
+    for (const { crowd } of this.meshes) crowd.clear();
     // Cards fade in over the last stretch; branches stay until the cards are whole.
     const reach = this.reach + 2, near: [number, number, Float32Array, number, number, number][] = [];
     for (const g of groves) {
@@ -98,18 +98,16 @@ export class Forest {
     }
     near.sort((a, b) => a[0] - b[0]);
     for (const [, k, props, i, gx, gz] of near) {
-      const { kind, mesh } = this.meshes[k];
-      if (mesh.count >= ROOM[kind]) continue;
+      const { crowd } = this.meshes[k];
+      if (crowd.full) continue;
       const size = props[i + 3];
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, props[i + 4]);
-      mesh.setMatrixAt(mesh.count++, this.m.compose(this.p.set(props[i] + gx, props[i + 1], props[i + 2] + gz), this.q, this.s.setScalar(size)));
+      crowd.add(this.m.compose(this.p.set(props[i] + gx, props[i + 1], props[i + 2] + gz), this.q, this.s.setScalar(size)));
     }
-    for (const { mesh } of this.meshes) {
-      mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, Math.max(1, mesh.count) * 16);
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+  }
+
+  cull(sight: Sight): void {
+    for (const { crowd } of this.meshes) crowd.cull(sight);
   }
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { allow, SHADE } from './Sight';
 
 export interface ShadowOptions {
   /** Texels per side of the map close to the car, and of the wide one. */
@@ -101,10 +102,15 @@ export class SunShadows {
   private at = new THREE.Vector3();
   private last = new THREE.Vector3(Infinity, 0, 0);
 
+  /** What the wide map covers, and where the light comes from. */
+  readonly covers = { x: 0, z: 0, half: FAR_HALF };
+  readonly dir = new THREE.Vector3(0, 1, 0);
+
   constructor(scene: THREE.Scene, size: number, private options: ShadowOptions | null) {
     const set = (l: THREE.DirectionalLight, half: number, texels: number) => {
       l.castShadow = true;
       l.shadow.mapSize.set(texels, texels);
+      allow(l.shadow.camera, SHADE);
       Object.assign(l.shadow.camera, { left: -half, right: half, top: half, bottom: -half, ...CLIP });
       scene.add(l, l.target);
     };
@@ -144,6 +150,8 @@ export class SunShadows {
 
   update(focus: THREE.Vector3, ahead: THREE.Vector3, dir: THREE.Vector3): void {
     const o = this.options;
+    this.dir.copy(dir);
+    Object.assign(this.covers, { x: focus.x, z: focus.z });
     if (!o || !this.close) return this.aim(this.sun, focus, dir, 120, this.sun.shadow.mapSize.x);
     const flat = Math.hypot(ahead.x, ahead.z) || 1;
     this.at.set(focus.x + (ahead.x / flat) * 15, focus.y, focus.z + (ahead.z / flat) * 15);

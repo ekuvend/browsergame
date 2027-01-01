@@ -3,6 +3,7 @@ import { RawChunk, XY, type Manifest } from '../format';
 import { lookOf } from './looks';
 import { roofPoint } from './roof';
 import { ColliderBuilder, MeshBuilder, withFloors } from './mesh';
+import type { Cover } from './tops';
 
 type Ring = number[]; // x, z, x, z ...
 /** Half plane a*x + b*z + c >= 0. */
@@ -93,7 +94,7 @@ function roofCells(shape: string, ring: Ring, rh: number): { planes: Plane[]; he
   }
 }
 
-export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder): void {
+export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder, cover: Cover): void {
   const xy = raw.get('bld_xy');
   const sizes = raw.get('bld_n');
   const per = raw.get('bld_rings');
@@ -123,6 +124,7 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
     const { color } = look, style = withFloors(look.style, look.floors);
 
     const cells = pitched ? roofCells(shape, rings[0], rh) : [{ planes: [], height: [0, 0, 0] as Plane }];
+    const fills = y0 < h(attr[b * 4]) + 0.01 && !raised && kind !== 'canopy';
     for (const { planes, height } of cells) {
       const ring = planes.reduce(clip, rings[0]);
       if (ring.length < 6) continue;
@@ -139,6 +141,7 @@ export function addBuildings(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col:
         const [p, q, r] = [t[i] * 2, t[i + 1] * 2, t[i + 2] * 2];
         const up = (flat[q + 1] - flat[p + 1]) * (flat[r] - flat[p]) - (flat[q] - flat[p]) * (flat[r + 1] - flat[p + 1]) > 0;
         mesh.tri(base + t[i], base + t[up ? i + 1 : i + 2], base + t[up ? i + 2 : i + 1]);
+        if (fills) cover.tri(...([p, q, r].map((k) => [flat[k], y(flat[k], flat[k + 1]), flat[k + 1]]) as [number[], number[], number[]]));
       }
 
       for (const [ri, wallRing] of (pitched ? [ring] : rings).entries()) {

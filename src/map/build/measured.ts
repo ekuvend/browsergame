@@ -4,6 +4,7 @@ import { chimneys, dressWall, eaves, gableWindows, widthAt } from './details';
 import { lookOf, type Look } from './looks';
 import { ColliderBuilder, MeshBuilder, STYLE, withFloors, type Rgb } from './mesh';
 import { roofPoint } from './roof';
+import type { Cover } from './tops';
 
 const HOLE = 0x8000;
 /** Walls taller than this need no collider higher up. */
@@ -13,7 +14,7 @@ const STEEP = 0.45;
 const SPIRE: Rgb = [92, 104, 100];
 
 /** Buildings with measured walls and roof planes (LOD2). */
-export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder): void {
+export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: ColliderBuilder, cover: Cover): void {
   const xy = raw.get('lod_xy'), zq = raw.get('lod_z'), sizes = raw.get('lod_n');
   const faces = raw.get('lod_faces'), kinds = raw.get('lod_kind');
   const ground = raw.get('lod_g'), floors = raw.get('lod_floor'), looks = raw.get('lod_look');
@@ -52,14 +53,14 @@ export function addMeasured(raw: RawChunk, m: Manifest, mesh: MeshBuilder, col: 
         }
         ring++;
       } while (ring < sizes.length && sizes[ring] & HOLE);
-      addFace(p, g, outer, holes, y0, floor, look, kind === 'sacral', mesh, col);
+      addFace(p, g, outer, holes, y0, floor, look, kind === 'sacral', mesh, col, cover);
     }
   }
 }
 
 /** One flat face: points x, y, z; the first `outer` of them are its outline. */
 function addFace(p: number[], g: number[], outer: number, holes: number[], y0: number, floor: number, look: Look, sacral: boolean,
-                 mesh: MeshBuilder, col: ColliderBuilder): void {
+                 mesh: MeshBuilder, col: ColliderBuilder, cover: Cover): void {
   const { color, style, roof } = look;
   // Newell normal. The source winds faces counter-clockwise seen from outside.
   let nx = 0, ny = 0, nz = 0;
@@ -104,6 +105,9 @@ function addFace(p: number[], g: number[], outer: number, holes: number[], y0: n
     const ccw = (flat[b * 2] - flat[a * 2]) * (flat[d * 2 + 1] - flat[a * 2 + 1])
       - (flat[d * 2] - flat[a * 2]) * (flat[b * 2 + 1] - flat[a * 2 + 1]) > 0;
     mesh.tri(base + a, base + (ccw ? b : d), base + (ccw ? d : b));
+    // A ceiling over open air: a passage, or a storey that hangs out.
+    const open = ny < 0 && low > y0 + 1.5;
+    if (ny > 0.1 || (ny < -0.1 && open)) cover.tri(p.slice(a * 3, a * 3 + 3), p.slice(b * 3, b * 3 + 3), p.slice(d * 3, d * 3 + 3), open);
   }
 
   const homes = style === STYLE.homes || style === STYLE.timber || style === STYLE.panel || style === STYLE.brick;

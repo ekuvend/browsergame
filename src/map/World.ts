@@ -12,6 +12,7 @@ import type { GroundShared } from '../render/materials/ground';
 import { createPaintMaterial } from '../render/materials/paint';
 import { Forest, type Grove, type PlantKind } from '../foliage/Forest';
 import { createSmokeMaterial } from '../fx/ChimneySmoke';
+import type { Sight } from '../render/Sight';
 import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
 import { loadSurfaces } from '../render/surfaces';
@@ -31,6 +32,11 @@ import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 const COLLIDER_RADIUS = 110;
 /** Unload a little later than load, so borders do not flicker. */
 const HYSTERESIS = 180;
+/** Share of the view distance kept ready behind the back, and the least of it, metres:
+ *  the mirrors look that far, and other drivers turn up there. */
+const BEHIND = 0.4, LEAST = 400;
+/** Built chunks kept on the shelf after they left the scene. Back in one frame, with no work. */
+const SHELF = 48;
 
 interface LiveChunk {
   data: BuiltChunk;
@@ -57,6 +63,11 @@ export class World implements System, SnowGround {
   private pending = new Set<string>();
   private failed = new Map<string, number>();
   private ready: BuiltChunk[] = [];
+  private shelf = new Map<string, BuiltChunk>();
+  /** Where the player looks, without the quick turns of the head. */
+  private gaze = new THREE.Vector2();
+  private turn = new THREE.Vector3();
+  private changed = true;
   private available: Set<string>;
   private shared: ViewShared;
   private poles: PoleColliders;
@@ -109,6 +120,33 @@ export class World implements System, SnowGround {
     return { live: this.live.size, pending: this.pending.size + this.ready.length };
   }
 
+  /** Follows the camera's view over a second or two. */
+  look(camera: THREE.Camera, dt: number): void {
+    camera.getWorldDirection(this.turn);
+    const l = Math.hypot(this.turn.x, this.turn.z) || 1, k = 1 - Math.exp(-dt / 0.8);
+    this.gaze.x += (this.turn.x / l - this.gaze.x) * k;
+    this.gaze.y += (this.turn.z / l - this.gaze.y) * k;
+  }
+
+  /** How far the map is kept in the direction of a chunk: all the way ahead, less to the rear. */
+  private reach(cx: number, cz: number, x: number, z: number): number {
+    const dx = (cx + 0.5) * this.size - x, dz = (cz + 0.5) * this.size - z, l = Math.hypot(dx, dz) || 1;
+    const t = THREE.MathUtils.smoothstep((dx * this.gaze.x + dz * this.gaze.y) / l, -0.35, 0.35), least = Math.min(this.viewRadius, Math.max(LEAST, this.viewRadius * BEHIND));
+    return least + (this.viewRadius - least) * t;
+  }
+
+  /** Leaves out what nobody sees this frame. After all cameras have moved. */
+  cull(sight: Sight): void {
+    const e = sight.eye;
+    sight.horizon.update(e.x, e.y, e.z, this.viewRadius + this.size, this.size, this.tops, this.changed);
+    this.changed = false;
+    for (const c of this.live.values()) c.view.cull(sight);
+    this.forest.cull(sight);
+    this.parked.cull(sight);
+  }
+
+  private tops = (cx: number, cz: number): Float32Array | undefined => this.live.get(key(cx, cz))?.data.tops;
+
   setFocus(p: { x: number; y: number; z: number }): void {
     this.focus.set(p.x, p.y, p.z);
   }
@@ -142,7 +180,9 @@ export class World implements System, SnowGround {
 
     for (const [k, c] of this.live) {
       const d = this.distance(c.data.cx, c.data.cz, x, z);
-      if (d > this.viewRadius + HYSTERESIS) {
+      if (d > this.reach(c.data.cx, c.data.cz, x, z) + HYSTERESIS) {
+        this.keep(k, c.data);
+        this.changed = true;
         c.view.dispose();
         c.collider?.dispose();
         this.live.delete(k);
@@ -167,18 +207,24 @@ export class World implements System, SnowGround {
   }
 
   private request(x: number, z: number): void {
-    if (this.loader.capacity <= 0) return;
     const r = this.viewRadius, want: [number, number, number][] = [];
     for (let cz = Math.floor((z - r) / this.size); cz <= Math.floor((z + r) / this.size); cz++)
       for (let cx = Math.floor((x - r) / this.size); cx <= Math.floor((x + r) / this.size); cx++) {
         const k = key(cx, cz), d = this.distance(cx, cz, x, z);
-        if (d > r || !this.available.has(k) || this.live.has(k) || this.pending.has(k)) continue;
+        if (d > this.reach(cx, cz, x, z) || !this.available.has(k) || this.live.has(k) || this.pending.has(k)) continue;
         if ((this.failed.get(k) ?? 0) > performance.now()) continue;
         want.push([d, cx, cz]);
       }
     want.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of want.slice(0, this.loader.capacity)) {
-      const k = key(cx, cz);
+    for (const [, cx, cz] of want) {
+      const k = key(cx, cz), old = this.shelf.get(k);
+      if (old) {
+        this.shelf.delete(k);
+        this.pending.add(k);
+        this.ready.push(old);
+        continue;
+      }
+      if (this.loader.capacity <= 0) continue;
       this.pending.add(k);
       this.loader.request(cx, cz).then(
         (c) => { this.ready.push(c); },
@@ -190,8 +236,17 @@ export class World implements System, SnowGround {
     }
   }
 
+  private keep(k: string, data: BuiltChunk): void {
+    this.shelf.set(k, data);
+    for (const first of this.shelf.keys()) {
+      if (this.shelf.size <= SHELF) break;
+      this.shelf.delete(first);
+    }
+  }
+
   private attach(data: BuiltChunk): void {
     const k = key(data.cx, data.cz);
+    this.changed = true;
     this.pending.delete(k);
     const view = new ChunkView(data, this.shared);
     this.scene.add(view.group);

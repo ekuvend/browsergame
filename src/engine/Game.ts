@@ -17,6 +17,7 @@ import type { Movers } from '../render/post/Movers';
 import { PostPipeline } from '../render/PostPipeline';
 import { GpuTimer } from '../render/GpuTimer';
 import { RearView } from '../render/RearView';
+import { Sight } from '../render/Sight';
 import { QualityGovernor } from '../render/QualityGovernor';
 import { Town } from '../traffic/Town';
 import { Hud } from '../ui/Hud';
@@ -56,6 +57,8 @@ export class Game {
   private town!: Town;
   private rear!: RearView;
   private time = 0;
+  /** What has to be drawn at all. */
+  readonly sight = new Sight();
   private ground = { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(Infinity, 0, 0), shiny: false };
   private slope = new THREE.Vector3();
   private plane = new THREE.Vector4();
@@ -126,6 +129,7 @@ export class Game {
         this.powder.update(run, this.town.traffic.drivers, env.now.snowfall);
         clods.update(run);
         this.vapour.update(run, this.town.traffic.drivers, this.town.people.walkers);
+        this.world.look(this.camera, dt);
         env.setFocus(this.vehicle.position, this.vehicle.heading, this.vehicle.speed);
         this.town.update(run, env.now.night);
         this.sound.near(this.town.traffic.drivers, this.camera);
@@ -218,6 +222,10 @@ export class Game {
 
   private draw(dt: number): void {
     this.time += dt;
+    const back = this.chase.inside ? this.rear.aim(this.view.group) : null, { dir, covers } = this.env.shadows;
+    this.sight.begin(this.camera, back, dir, covers);
+    this.world.cull(this.sight);
+    this.town.cull(this.sight);
     if (this.chase.inside) {
       this.rear.haze = this.env.now.haze;
       this.rear.render(this.renderer, this.scene, this.camera, this.view.group, Math.min(1, 0.35 + this.view.wear.body.value.y));

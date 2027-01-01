@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VehicleSpec } from '../vehicle/VehicleSpec';
 import { SKY_GLSL, skyUniforms } from './atmosphere';
+import { allow, REAR } from './Sight';
 
 export interface MirrorOptions { width: number; samples: number; /** Draw it anew every so many frames. */ every: number; far: number }
 
@@ -21,6 +22,7 @@ export class RearView {
   private camera = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(HALF) / ASPECT)), ASPECT, 0.3, 200);
   private target: THREE.WebGLRenderTarget;
   private frame = 0;
+  private due = false;
   private u: Record<string, THREE.IUniform>;
   private turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
@@ -29,6 +31,7 @@ export class RearView {
     this.target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: options.samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     this.camera.far = options.far;
     this.camera.updateProjectionMatrix();
+    allow(this.camera, REAR);
     this.u = {
       ...skyUniforms, tRear: { value: this.target.texture }, tDepth: { value: this.target.depthTexture },
       uEye: { value: new THREE.Vector3() }, uCar: { value: new THREE.Matrix3() }, uRear: { value: new THREE.Matrix4() },
@@ -100,7 +103,18 @@ export class RearView {
     });
   }
 
-  /** `car` = the body as drawn, `body` = what must not be in the picture; `dust` 0..1. */
+  /** Aims the camera to the rear. Returns it if a new picture is due this frame. */
+  aim(car: THREE.Object3D): THREE.PerspectiveCamera | null {
+    this.due = this.frame++ % this.options.every === 0;
+    if (!this.due) return null;
+    const c = this.camera;
+    c.position.set(0, this.eye.y - this.spec.comHeight + 0.05, 0.3).applyQuaternion(car.quaternion).add(car.position);
+    c.quaternion.copy(car.quaternion).multiply(this.turn);
+    c.updateMatrixWorld();
+    return c;
+  }
+
+  /** After `aim`. `car` = the body as drawn, which must not be in the picture; `dust` 0..1. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: THREE.Camera, car: THREE.Object3D, dust: number): void {
     const u = this.u;
     car.updateWorldMatrix(true, false);
@@ -111,11 +125,8 @@ export class RearView {
     u.uEye.value.copy(view.position);
     this.group.updateWorldMatrix(true, false);
     this.group.worldToLocal(u.uEye.value);
-    if (this.frame++ % this.options.every) return;
+    if (!this.due) return;
     const c = this.camera;
-    c.position.set(0, this.eye.y - this.spec.comHeight + 0.05, 0.3).applyQuaternion(car.quaternion).add(car.position);
-    c.quaternion.copy(car.quaternion).multiply(this.turn);
-    c.updateMatrixWorld();
     u.uRear.value.copy(c.matrixWorldInverse).setPosition(0, 0, 0).premultiply(c.projectionMatrix);
     const auto = renderer.shadowMap.autoUpdate, seen = car.visible;
     renderer.shadowMap.autoUpdate = false;

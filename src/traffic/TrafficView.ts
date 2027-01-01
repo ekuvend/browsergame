@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import { fleetMaterial, PAINTS, type FleetCar } from '../assets/fleet';
+import { Crowd } from '../render/Crowd';
+import type { Sight } from '../render/Sight';
 import type { NightLights } from '../render/NightLights';
 import type { Driver, Traffic } from './Traffic';
 import { bodyOf, type TrafficBodies } from './TrafficBodies';
 
 const NEAR = 16, FAR = 40, LAMPS = 60;
 
-interface Batch { mesh: THREE.InstancedMesh; dress: THREE.InstancedBufferAttribute; used: number }
-
 /** Adds light, leaves the wetness channel of the picture alone. */
 const ADD = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
 
 /** Draws the other cars, their glare and the light they throw on the road. */
 export class TrafficView {
-  private sets: { near: Batch; far: Batch; car: FleetCar }[];
+  private sets: { near: Crowd; cast: Crowd; far: Crowd; car: FleetCar }[];
   private glare: THREE.Points;
   private glarePos = new Float32Array(LAMPS * 4 * 3);
   private glareDir = new Float32Array(LAMPS * 4 * 3);
@@ -29,19 +29,20 @@ export class TrafficView {
 
   constructor(private traffic: Traffic, private bodies: TrafficBodies, fleet: FleetCar[], lights: NightLights, scene: THREE.Scene) {
     const material = fleetMaterial(lights);
-    const batch = (g: THREE.BufferGeometry, size: number, shadow: boolean): Batch => {
+    const batch = (g: THREE.BufferGeometry, size: number, casts?: 'sharp'): Crowd => {
       const own = g.clone(), dress = new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3);
       own.setAttribute('dress', dress);
       const mesh = new THREE.InstancedMesh(own, material, size);
       mesh.setColorAt(0, PAINTS[0]);
-      mesh.count = 0;
-      mesh.castShadow = shadow;
+      mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
       scene.add(mesh);
-      return { mesh, dress, used: 0 };
+      return new Crowd(mesh, [dress], 2.9, 0.75, 1.7, casts);
     };
-    this.sets = fleet.map((car) => ({ car, near: batch(car.near, NEAR, true), far: batch(car.far, FAR, true) }));
+    this.sets = fleet.map((car) => {
+      const near = batch(car.near, NEAR, 'sharp');
+      return { car, near, cast: Crowd.shadowOf(car.far, near, scene), far: batch(car.far, FAR) };
+    });
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.glarePos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -96,17 +97,18 @@ export class TrafficView {
 
   update(dt: number, eye: THREE.Vector3, night: number): void {
     this.night.value = night;
-    for (const s of this.sets) s.near.used = s.far.used = 0;
+    for (const s of this.sets) for (const b of [s.near, s.cast, s.far]) b.clear();
     let lamps = 0, cars = 0;
     for (const d of this.traffic.drivers) {
       const away = Math.hypot(d.x - eye.x, d.z - eye.z), set = this.sets[bodyOf(d.dice)] ?? this.sets[0];
       this.pose(d, dt);
-      const b = away < 45 && set.near.used < NEAR ? set.near : set.far;
-      if (b.used >= b.dress.count) continue;
+      const b = away < 45 && !set.near.full ? set.near : set.far;
+      if (b.full) continue;
       const lit = d.mood === 'crashed' ? (d.since < 25 ? 1 : 0) : d.braking ? 2 : 1;
-      b.mesh.setMatrixAt(b.used, this.m);
-      b.mesh.setColorAt(b.used, PAINTS[Math.floor(((d.dice * 997) % 1) * PAINTS.length)]);
-      b.dress.setXYZ(b.used++, 0, 0.4 + 0.6 * ((d.dice * 7919) % 1), lit);
+      const copy = b.add(this.m);
+      if (b === set.near) set.cast.add(this.m);
+      b.set(1, copy, ...PAINTS[Math.floor(((d.dice * 997) % 1) * PAINTS.length)].toArray());
+      b.set(2, copy, 0, 0.4 + 0.6 * ((d.dice * 7919) % 1), lit);
       if (!lit || cars >= LAMPS) continue;
       const { x, y, z } = set.car.half, fx = -this.m.elements[8], fz = -this.m.elements[10];
       for (const [sx, end] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
@@ -116,12 +118,6 @@ export class TrafficView {
       }
       this.beams.setMatrixAt(cars++, this.m);
     }
-    for (const s of this.sets) for (const b of [s.near, s.far]) {
-      b.mesh.count = b.used;
-      b.mesh.visible = b.used > 0;
-      b.mesh.instanceMatrix.needsUpdate = b.dress.needsUpdate = true;
-      b.mesh.instanceColor!.needsUpdate = true;
-    }
     const g = this.glare.geometry;
     g.setDrawRange(0, lamps);
     g.attributes.position.needsUpdate = g.attributes.facing.needsUpdate = true;
@@ -129,6 +125,10 @@ export class TrafficView {
     this.beams.visible = night > 0.05 && cars > 0;
     this.beams.instanceMatrix.needsUpdate = true;
     if (this.lean.size > 120) this.lean.clear();
+  }
+
+  cull(sight: Sight): void {
+    for (const s of this.sets) for (const b of [s.near, s.cast, s.far]) b.cull(sight);
   }
 
   /** Leans out of bends and nods under the brakes, as soft old cars do. Leaves the result in `m`. */

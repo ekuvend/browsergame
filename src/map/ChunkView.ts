@@ -9,13 +9,20 @@ import type { BuiltChunk } from './build/chunk';
 import type { MarkData } from './build/marks';
 import type { MeshData } from './build/mesh';
 import { TILE } from './build/relief';
+import { CELL_STRIDE } from './build/cells';
 import type { Manifest } from './format';
+import { SHADE, Sight } from '../render/Sight';
 
 const SKIRT = 4;
 const COARSE = 4;
 /** Road paint is thinner than a pixel past this. */
 const PAINT_RANGE = 260;
 const SMOKE_RANGE = 520;
+/** Houses nearer than this throw shadows. */
+const SHADOW_RANGE = 260;
+
+/** A piece that is shown or hidden as one, with its box in the world. */
+interface Piece { mesh: THREE.Mesh; box: [number, number, number, number, number, number]; }
 
 /** Index buffers and grid positions shared by every chunk. */
 export class TerrainTopology {
@@ -110,16 +117,21 @@ function gridTexture(h: Float32Array, m: Manifest): THREE.DataTexture {
   return t;
 }
 
-function structureGeometry(d: MeshData): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 4, true));
-  g.setAttribute('tint', new THREE.BufferAttribute(d.tint, 4, true));
-  g.setAttribute('wall', new THREE.BufferAttribute(d.wall, 4));
-  g.setAttribute('foot', new THREE.BufferAttribute(d.foot, 2));
-  g.setIndex(new THREE.BufferAttribute(d.index, 1));
-  g.computeBoundingSphere();
-  return g;
+/** One geometry per piece. They share the corners and the index and differ in the range they draw. */
+function pieceGeometries(d: MeshData, cells: Float32Array): THREE.BufferGeometry[] {
+  const parts = Object.entries({
+    position: new THREE.BufferAttribute(d.position, 3), normal: new THREE.BufferAttribute(d.normal, 4, true), tint: new THREE.BufferAttribute(d.tint, 4, true),
+    wall: new THREE.BufferAttribute(d.wall, 4), foot: new THREE.BufferAttribute(d.foot, 2),
+  }), index = new THREE.BufferAttribute(d.index, 1), out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < cells.length; i += CELL_STRIDE) {
+    const g = new THREE.BufferGeometry(), [from, count, x0, y0, z0, x1, y1, z1] = cells.subarray(i, i + CELL_STRIDE);
+    for (const [name, a] of parts) g.setAttribute(name, a);
+    g.setIndex(index);
+    g.setDrawRange(from, count);
+    g.boundingSphere = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)).getBoundingSphere(new THREE.Sphere());
+    out.push(g);
+  }
+  return out;
 }
 
 function paintGeometry(d: MarkData): THREE.BufferGeometry {
@@ -155,7 +167,12 @@ export class ChunkView {
   /** Own index with holes for the fine tiles, while there are any. */
   private holed: THREE.BufferAttribute | null = null;
   private paint: THREE.Mesh | null = null;
-  private structures: THREE.Mesh[] = [];
+  private structures: Piece[] = [];
+  private near = true;
+  /** Lowest and highest ground, and the top of what stands on it. */
+  private low = Infinity;
+  private high = -Infinity;
+  private tall = -Infinity;
   private smoke: THREE.Mesh | null = null;
   private props: { mesh: THREE.InstancedMesh; asset: PropAsset }[] = [];
 
@@ -177,13 +194,19 @@ export class ChunkView {
       this.group.add(this.paint);
     }
 
-    for (const [data, material] of [[chunk.solid, shared.materials.solid], [chunk.fence, shared.materials.fence]] as const) {
-      if (!data.index.length) continue;
-      const mesh = new THREE.Mesh(structureGeometry(data), material);
-      mesh.receiveShadow = true;
-      this.structures.push(mesh);
-      this.group.add(mesh);
+    const { x: ox, z: oz } = this.group.position;
+    for (const [data, cells, material] of [[chunk.solid, chunk.cells.solid, shared.materials.solid], [chunk.fence, chunk.cells.fence, shared.materials.fence]] as const)
+      pieceGeometries(data, cells).forEach((g, i) => {
+        const mesh = new THREE.Mesh(g, material), [x0, y0, z0, x1, y1, z1] = cells.subarray(i * CELL_STRIDE + 2, (i + 1) * CELL_STRIDE);
+        mesh.receiveShadow = mesh.castShadow = true;
+        this.structures.push({ mesh, box: [x0 + ox, y0, z0 + oz, x1 + ox, y1, z1 + oz] });
+        this.group.add(mesh);
+      });
+    for (const h of chunk.heights) {
+      this.low = Math.min(this.low, h);
+      this.high = Math.max(this.high, h);
     }
+    this.tall = this.high + 2;
 
     if (chunk.smoke.length) this.group.add((this.smoke = smokeMesh(chunk.smoke, shared.materials.smoke)));
 
@@ -196,6 +219,7 @@ export class ChunkView {
       for (let i = from; i < to; i++) {
         const [x, y, z, scale, yaw] = chunk.props.subarray(i * 5, i * 5 + 5);
         const size = asset.sized ? scale : 1; // trees vary, poles do not
+        this.tall = Math.max(this.tall, y + 13 * size);
         q.setFromAxisAngle(up, yaw);
         mesh.setMatrixAt(i - from, matrix.compose(p.set(x, y, z), q, s.set(size, size, size)));
         // Signals keep their phase (1 or 2 hundredths) where trees keep size.
@@ -265,18 +289,31 @@ export class ChunkView {
 
   /** Detail by distance (metres from the camera to the chunk box). */
   setDistance(d: number): void {
-    const near = d < 260;
+    const near = d < SHADOW_RANGE;
     if (!this.holed) {
       const index = d < 380 ? this.shared.topology.fine : this.shared.topology.coarse;
       if (this.terrain.geometry.index !== index) this.terrain.geometry.setIndex(index);
     }
-    if (this.paint) this.paint.visible = d < PAINT_RANGE;
+    if (this.paint) this.paint.userData.near = d < PAINT_RANGE;
     if (this.smoke) this.smoke.visible = d < SMOKE_RANGE;
-    this.structures.forEach((s) => (s.castShadow = near));
+    this.near = near;
     for (const { mesh, asset } of this.props) {
-      mesh.visible = d < asset.range;
+      mesh.userData.near = d < asset.range;
       mesh.castShadow = near && asset.castShadow;
     }
+  }
+
+  /** Hides what nobody needs this frame. */
+  cull(sight: Sight): void {
+    const { x, z } = this.group.position, s = this.shared.manifest.chunkSize, { low, high } = this;
+    // Trees and tram masts at the border lean over it.
+    const all = sight.box(x - 6, low - SKIRT, z - 6, x + s + 6, this.tall, z + s + 6, this.near);
+    const ground = all ? sight.box(x, low - SKIRT, z, x + s, high + 2, z + s, false) : 0;
+    Sight.show(this.terrain, ground);
+    if (this.paint) Sight.show(this.paint, this.paint.userData.near ? ground : 0);
+    for (const { mesh } of this.props) Sight.show(mesh, mesh.userData.near ? (mesh.castShadow ? all : all & ~SHADE) : 0);
+    for (const { mesh, box } of this.structures) Sight.show(mesh, sight.box(...box, this.near));
+    if (this.detail) this.detail.cull(sight, x, z, this.chunk.heights, this.shared.manifest.terrainCell);
   }
 
   dispose(): void {
@@ -292,7 +329,7 @@ export class ChunkView {
     this.grid?.dispose();
     this.paint?.geometry.dispose();
     this.smoke?.geometry.dispose();
-    this.structures.forEach((s) => s.geometry.dispose());
+    this.structures.forEach((s) => s.mesh.geometry.dispose());
     this.props.forEach(({ mesh }) => mesh.dispose());
   }
 }

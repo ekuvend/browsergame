@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadPeople, plainPeople } from '../assets/people';
 import type { World } from '../map/World';
 import { WHEEL_RAY } from '../physics/PhysicsWorld';
+import type { Sight } from '../render/Sight';
 import type { Vehicle } from '../vehicle/Vehicle';
 import { People, type Threat, type Walker } from './People';
 import { PeopleView } from './PeopleView';
@@ -112,6 +113,11 @@ export class Town {
     this.bodies.assign(p.x, p.z);
     this.cars.update(dt, this.camera.position, night);
     if (dt > 0) this.prints.update(Math.min(dt, 0.05), p.x, p.z, this.traffic.drivers, this.people.walkers, this.solids());
+  }
+
+  cull(sight: Sight): void {
+    this.cars.cull(sight);
+    this.folk.cull(sight);
   }
 
   /** Boxes around cars and people near the eye, for the motion blur. */

@@ -12,6 +12,8 @@ import { parkCars } from './parked';
 import { Room } from './room';
 import { buildRelief } from './relief';
 import { addBarriers, addDecks } from './structures';
+import { splitCells } from './cells';
+import { Cover } from './tops';
 
 export interface BuiltChunk {
   cx: number;
@@ -26,6 +28,10 @@ export interface BuiltChunk {
   marks: MarkData;
   solid: MeshData;
   fence: MeshData;
+  /** Pieces of `solid` and `fence` that can be hidden one by one, see cells.ts. */
+  cells: { solid: Float32Array<ArrayBuffer>; fence: Float32Array<ArrayBuffer> };
+  /** What blocks the view, see tops.ts. */
+  tops: Float32Array<ArrayBuffer>;
   collider: { vertices: Float32Array<ArrayBuffer>; indices: Uint32Array<ArrayBuffer> };
   /** x, y, z, scale, yaw per prop; grouped by kind through propStart. */
   props: Float32Array<ArrayBuffer>;
@@ -77,9 +83,9 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   const q = raw.get('height');
   const heights = new Float32Array(q.length);
   for (let i = 0; i < q.length; i++) heights[i] = q[i] / m.heightScale + m.heightBase;
-  const solid = new MeshBuilder(), fence = new MeshBuilder(), col = new ColliderBuilder();
-  addBuildings(raw, m, solid, col);
-  addMeasured(raw, m, solid, col);
+  const solid = new MeshBuilder(), fence = new MeshBuilder(), col = new ColliderBuilder(), cover = new Cover(m.chunkSize);
+  addBuildings(raw, m, solid, col, cover);
+  addMeasured(raw, m, solid, col, cover);
   addBarriers(raw, m, solid, fence, col);
   addDecks(raw, m, solid, col);
   const { mask, fields } = buildMask(raw, m, maskSize);
@@ -88,17 +94,19 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   const placed = [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)];
   const cars = parkCars(raw, m, room);
   const plants = buildProps(raw, m, [...placed, ...addShrubs(m, room, raw.cx, raw.cz)]);
+  const houses = solid.build(), fences = fence.build();
   return {
+    cells: { solid: splitCells(houses, m.chunkSize), fence: splitCells(fences, m.chunkSize) }, tops: cover.build(heights, m.terrainCell),
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
-    smoke: new Float32Array(solid.smoke), solid: solid.build(), fence: fence.build(), collider,
+    smoke: new Float32Array(solid.smoke), solid: houses, fence: fences, collider,
     ...plants, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
   };
 }
 
 export function transferables(c: BuiltChunk): ArrayBuffer[] {
   const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.foot.buffer, d.index.buffer];
-  return [c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
+  return [c.cells.solid.buffer, c.cells.fence.buffer, c.tops.buffer, c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
     c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
     c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer];
