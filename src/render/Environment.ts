@@ -36,6 +36,8 @@ export class Environment implements System {
   private stale = 0;
   /** On low quality only these mirror the sky; the rest makes do with plain light. */
   private polished: THREE.MeshStandardMaterial[] = [];
+  /** Where the car is, which way it goes (x, z) and how fast. */
+  readonly car = { uCar: { value: new THREE.Vector3() }, uCarDir: { value: new THREE.Vector3(0, -1, 0) } };
   /** Light that hangs in the air: what flakes and snow dust are lit by. */
   readonly air = { value: new THREE.Color() };
 
@@ -184,14 +186,20 @@ export class Environment implements System {
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uSkyTime: skyUniforms.uSkyTime, h: { value: 1 }, light: this.air, ...this.night.uniforms },
-      vertexShader: `uniform float uSkyTime; uniform float h; uniform vec3 light; varying float fade; varying vec3 lit; ${NIGHT_GLSL}
+      uniforms: { uSkyTime: skyUniforms.uSkyTime, h: { value: 1 }, light: this.air, ...this.car, ...this.night.uniforms },
+      vertexShader: `uniform float uSkyTime; uniform float h; uniform vec3 light; uniform vec3 uCar; uniform vec3 uCarDir; varying float fade; varying vec3 lit; ${NIGHT_GLSL}
         void main() {
           float t = uSkyTime;
           vec3 box = vec3(44.0, 22.0, 44.0);
           vec3 fall = vec3(0.9 * t + sin(t * 0.7 + position.z * 40.0) * 0.5, -1.5 * t * (0.8 + position.x * 0.4), 0.5 * t + cos(t * 0.9 + position.x * 30.0) * 0.4);
           vec3 p = mod(position * box + fall - cameraPosition, box) - box * 0.5;
-          vec4 v = viewMatrix * vec4(p + cameraPosition, 1.0);
+          // The car parts the air: flakes go over and round it and roll in its wake.
+          vec3 at = p + cameraPosition, rel = at - uCar.xyz; float along = dot(rel.xz, uCarDir.xy), across = dot(rel.xz, vec2(-uCarDir.y, uCarDir.x)), fast = min(uCarDir.z / 14.0, 1.6);
+          float shell = exp(-dot(vec2(across, rel.y), vec2(across, rel.y)) * 0.28) * fast;
+          float bow = shell * smoothstep(5.0, 1.5, along) * smoothstep(-3.5, 0.0, along), wake = shell * smoothstep(-1.0, -3.0, along) * smoothstep(-13.0, -3.0, along);
+          at.y += bow * 0.9 + wake * 0.5 * sin(along * 1.7 + t * 7.0 + position.x * 9.0);
+          at.xz += vec2(-uCarDir.y, uCarDir.x) * (sign(across) * bow * 0.9 + wake * 0.6 * cos(along * 1.9 + t * 6.0 + position.z * 9.0)) + uCarDir.xy * wake * 1.5;
+          vec4 v = viewMatrix * vec4(at, 1.0);
           gl_Position = projectionMatrix * v;
           float size = (0.012 + 0.016 * fract(position.x * 91.0)) * h * projectionMatrix[1][1] / max(-v.z, 0.3);
           gl_PointSize = clamp(size, 1.0, 9.0);
@@ -213,8 +221,10 @@ export class Environment implements System {
     return points;
   }
 
-  setFocus(p: THREE.Vector3): void {
+  setFocus(p: THREE.Vector3, heading = 0, speed = 0): void {
     this.focus.copy(p);
+    this.car.uCar.value.copy(p);
+    this.car.uCarDir.value.set(Math.sin(heading), -Math.cos(heading), Math.abs(speed));
   }
 
   setViewRadius(r: number): void {

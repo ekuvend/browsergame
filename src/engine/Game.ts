@@ -5,7 +5,7 @@ import { SPAWNS, type Spawn } from '../config/game';
 import type { Quality } from '../config/quality';
 import { DebugPanel } from '../debug/DebugPanel';
 import { Clods } from '../fx/Clods';
-import { SnowSpray } from '../fx/SnowSpray';
+import { Powder } from '../fx/Powder';
 import { TyreTracks } from '../fx/TyreTracks';
 import { Vapour } from '../fx/Vapour';
 import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
@@ -54,6 +54,8 @@ export class Game {
   private time = 0;
   private ground = { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(Infinity, 0, 0), shiny: false };
   private slope = new THREE.Vector3();
+  private plane = new THREE.Vector4();
+  private powder!: Powder;
   private shinyTimer = 0;
   private spawn = 0;
   private safe: SafeSpot[] = [];
@@ -91,13 +93,13 @@ export class Game {
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
     const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night, baseUrl));
     this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
-    const spray = new SnowSpray(this.vehicle, env.air, this.world.night);
+    this.powder = new Powder(this.vehicle, view.wear, this.quality.powder, env.air, this.world.night, env.shadows);
     this.vapour = new Vapour(this.vehicle, env.air, this.world.night);
-    this.scene.add(view.group, this.vapour.mesh, this.tracks.mesh, spray.points, clods.mesh);
+    this.scene.add(view.group, this.vapour.mesh, this.tracks.mesh, this.powder.points, clods.mesh);
     const { paint, chrome, rim, headlight, glass } = view.materials;
     env.polish([paint, chrome, rim, headlight, glass]);
     if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post, env.shadows, this.world.night, this.world.noise);
-    this.post?.mirror?.hidden.push(env.flakes, spray.points, clods.mesh);
+    this.post?.mirror?.hidden.push(env.flakes, this.powder.points, clods.mesh);
     this.sound = new CarSound(this.vehicle, () => this.loop.paused);
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));
     this.device = new Keyboard(window, (a) => this.act(a));
@@ -117,11 +119,10 @@ export class Game {
         view.weather(this.loop.paused ? 0 : dt, env.now.snowfall);
         this.tracks.update();
         const run = this.loop.paused ? 0 : dt;
-        spray.trail(run, this.town.traffic.drivers);
-        spray.update(run);
+        this.powder.update(run, this.town.traffic.drivers, env.now.snowfall);
         clods.update(run);
         this.vapour.update(run, this.town.traffic.drivers, this.town.people.walkers);
-        env.setFocus(this.vehicle.position);
+        env.setFocus(this.vehicle.position, this.vehicle.heading, this.vehicle.speed);
         this.town.update(run, env.now.night);
         this.sound.near(this.town.traffic.drivers, this.camera);
         this.world.night.night = view.night = env.now.night;
@@ -199,10 +200,12 @@ export class Game {
       this.rear.haze = this.env.now.haze;
       this.rear.render(this.renderer, this.scene, this.camera, this.view.group, Math.min(1, 0.35 + this.view.wear.body.value.y));
     }
+    const run = this.loop.paused ? 0 : dt, ground = this.groundNow(dt), n = ground.normal;
+    this.powder.step(this.renderer, run, this.plane.set(n.x, n.y, n.z, -n.dot(ground.point)));
     if (this.post) {
       this.post.far = this.world.viewRadius;
       this.trackMovers(this.post.movers);
-      this.post.render(this.scene, this.camera, { sky: this.env.now, time: this.time, dt: this.loop.paused ? 0 : dt, ground: this.groundNow(dt) });
+      this.post.render(this.scene, this.camera, { sky: this.env.now, time: this.time, dt: run, ground });
     } else {
       this.renderer.toneMappingExposure = this.env.now.exposure;
       this.renderer.render(this.scene, this.camera);

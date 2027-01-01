@@ -40,7 +40,7 @@ export const SKIES: Sky[] = [
     shade: [0.95, 1.0, 1.10], light: [1.03, 1.0, 0.955], colour: 1.06, contrast: 1.06 },
   { name: 'Blue hour', sunHeight: 4, sunBearing: 236, sun: [1, 0.42, 0.2], sunPower: 0.12, horizon: [0.115, 0.125, 0.205], zenith: [0.022, 0.045, 0.125], town: [0.045, 0.026, 0.012],
     photo: [0, 1], tint: [0.22, 0.27, 0.37], clouds: 0.55, night: 0.85, exposure: 2.3, haze: 0.62, mist: 0.0032, snowfall: 0.5,
-    shade: [0.95, 1.0, 1.08], light: [1.05, 1.0, 0.94], colour: 1.05, contrast: 1.05 },
+    shade: [0.95, 1.0, 1.08], light: [1.05, 1.0, 0.94], colour: 0.94, contrast: 1.05 },
   { name: 'Night', sunHeight: 38, sunBearing: 150, sun: [0.55, 0.68, 1], sunPower: 0.05, horizon: [0.021, 0.025, 0.040], zenith: [0.005, 0.008, 0.018], town: [0.056, 0.035, 0.018],
     photo: [0, 0], tint: [0.1, 0.1, 0.2], clouds: 0.5, night: 1, exposure: 3.5, haze: 0.7, mist: 0.0040, snowfall: 0.8,
     shade: [0.94, 1.0, 1.10], light: [1.04, 1.0, 0.94], colour: 1.0, contrast: 1.07 },

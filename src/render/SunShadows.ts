@@ -112,6 +112,11 @@ export class SunShadows {
   }
 
   /** Maps and matrices for the fog, or null on low quality. */
+  /** Two maps with soft edges, not the one plain map. */
+  get softly(): boolean {
+    return !!this.options;
+  }
+
   get maps() {
     const { sun, close } = this;
     return close?.shadow.map && sun.shadow.map ? { near: close.shadow.map.depthTexture, far: sun.shadow.map.depthTexture, nearMatrix: close.shadow.matrix, farMatrix: sun.shadow.matrix } : null;
