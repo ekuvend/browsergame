@@ -24,6 +24,7 @@ import { ChunkView, TerrainTopology, type ViewShared } from './ChunkView';
 import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
 import { LaneGraph } from '../traffic/LaneGraph';
+import { Ledge } from './build/ledges';
 import { signalSpots, stopSpots } from '../traffic/spots';
 import { SnowField, type SnowBase } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
@@ -41,6 +42,7 @@ const SHELF = 48;
 interface LiveChunk {
   data: BuiltChunk;
   view: ChunkView;
+  ledge: Ledge;
   surface: SurfaceSampler;
   collider: ChunkCollider | null;
 }
@@ -254,7 +256,7 @@ export class World implements System, SnowGround {
     this.forest.touch();
     this.parked.touch();
     this.streets.add(k, data.cx * this.size, data.cz * this.size, data.lanes, signalSpots(data, this.manifest, data.cx * this.size, data.cz * this.size), stopSpots(data, this.manifest, data.cx * this.size, data.cz * this.size));
-    this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
+    this.live.set(k, { data, view, ledge: new Ledge(data.heights, data.ledges, this.manifest.terrainCell, this.size), collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
   }
 
   private chunkAt(x: number, z: number): LiveChunk | undefined {
@@ -289,10 +291,7 @@ export class World implements System, SnowGround {
   height = (x: number, z: number): number => {
     const c = this.chunkAt(x, z);
     if (!c) return 0;
-    const cell = this.manifest.terrainCell, w = this.size / cell + 3, h = c.data.heights;
-    const u = (x - c.data.cx * this.size) / cell + 1, v = (z - c.data.cz * this.size) / cell + 1;
-    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * w + i;
-    return (h[o] * (1 - a) + h[o + 1] * a) * (1 - b) + (h[o + w] * (1 - a) + h[o + w + 1] * a) * b;
+    return c.ledge.height(x - c.data.cx * this.size, z - c.data.cz * this.size);
   };
 
   /** `y` tells a bridge deck from the ground below it. */

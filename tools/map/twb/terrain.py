@@ -53,6 +53,7 @@ class Terrain:
             h[k] = SEA_BED if sea else level
         whole[used] = h
         self.h = whole.reshape(gx.shape)
+        self.ledges = None  # walls, see cliffs.py
         log(f"  terrain: {self.h.shape}, {self.h.min():.1f}..{self.h.max():.1f} m")
 
     @staticmethod
@@ -114,9 +115,10 @@ class Terrain:
 
     def sample(self, x, y):
         from scipy.ndimage import map_coordinates
-        return map_coordinates(self.h, [(self.y1 - np.asarray(y, float)) / TERRAIN_CELL,
-                                        (np.asarray(x, float) - self.x0) / TERRAIN_CELL],
-                               order=1, mode="nearest")
+        z = map_coordinates(self.h, [(self.y1 - np.asarray(y, float)) / TERRAIN_CELL,
+                                     (np.asarray(x, float) - self.x0) / TERRAIN_CELL],
+                            order=1, mode="nearest")
+        return z if self.ledges is None else self.ledges.sample(x, y, z)
 
     def along(self, rings):
         """Ground at every ring point, raised where the ground bulges above the
@@ -141,3 +143,12 @@ class Terrain:
         """(N+3)^2 heights, row = south, one extra ring for normals."""
         r, c = (cz - region.cz[0]) * N, (cx - region.cx[0]) * N
         return self.h[r:r + N + 3, c:c + N + 3]
+
+    def lowered(self, region, cx, cz):
+        """Where walls let the ground go on at foot level: index into `chunk`, height there."""
+        if self.ledges is None:
+            return np.zeros(0, int), np.zeros(0)
+        r, c = (cz - region.cz[0]) * N, (cx - region.cx[0]) * N
+        h, low = self.h[r:r + N + 3, c:c + N + 3].ravel(), self.ledges.low[r:r + N + 3, c:c + N + 3].ravel()
+        at = np.nonzero(low != h)[0]
+        return at, low[at]

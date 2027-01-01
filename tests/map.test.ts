@@ -77,7 +77,7 @@ describe('height field collider', () => {
     const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
     new ChunkCollider(world, { ...c, collider: { vertices: new Float32Array(0), indices: new Uint32Array(0) } }, manifest);
     world.step();
-    const h = (r: number, k: number) => c.heights[(r + 1) * 67 + k + 1];
+    const h = (r: number, k: number) => c.ledges.ground[(r + 1) * 67 + k + 1];
     let worst = 0;
     for (let r = 0; r < 64; r += 3)
       for (let k = 0; k < 64; k += 3)

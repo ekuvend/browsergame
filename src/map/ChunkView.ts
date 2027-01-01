@@ -79,7 +79,7 @@ export interface ViewShared {
 }
 
 function terrainGeometry(chunk: BuiltChunk, { manifest: m, topology: t }: ViewShared): THREE.BufferGeometry {
-  const n = t.cells + 1, w = n + 2, h = chunk.heights, cell = m.terrainCell;
+  const n = t.cells + 1, w = n + 2, h = chunk.ledges.ground, cell = m.terrainCell;
   const count = n * n + t.rim.length;
   const pos = new Float32Array(count * 3), nor = new Int8Array(count * 4);
   for (let r = 0, k = 0; r < n; r++)
@@ -166,6 +166,8 @@ export class ChunkView {
   private detail: GroundDetail | null = null;
   /** Own index with holes for the fine tiles, while there are any. */
   private holed: THREE.BufferAttribute | null = null;
+  /** Ground on top of walls. */
+  private cap: THREE.Mesh | null = null;
   private paint: THREE.Mesh | null = null;
   private structures: Piece[] = [];
   private near = true;
@@ -188,6 +190,17 @@ export class ChunkView {
     this.terrain.renderOrder = GROUND_ORDER;
     this.group.add(this.terrain);
 
+    if (chunk.ledges.cap.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(chunk.ledges.cap, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(chunk.ledges.normal, 4, true));
+      g.computeBoundingSphere();
+      this.cap = new THREE.Mesh(g, this.terrain.material);
+      this.cap.receiveShadow = true;
+      this.cap.renderOrder = GROUND_ORDER;
+      this.group.add(this.cap);
+    }
+
     if (chunk.marks.index.length) {
       this.paint = new THREE.Mesh(paintGeometry(chunk.marks), shared.materials.paint);
       this.paint.receiveShadow = true;
@@ -202,10 +215,11 @@ export class ChunkView {
         this.structures.push({ mesh, box: [x0 + ox, y0, z0 + oz, x1 + ox, y1, z1 + oz] });
         this.group.add(mesh);
       });
-    for (const h of chunk.heights) {
+    for (const h of chunk.ledges.ground) {
       this.low = Math.min(this.low, h);
       this.high = Math.max(this.high, h);
     }
+    for (let i = 1; i < chunk.ledges.cap.length; i += 3) this.high = Math.max(this.high, chunk.ledges.cap[i]);
     this.tall = this.high + 2;
 
     if (chunk.smoke.length) this.group.add((this.smoke = smokeMesh(chunk.smoke, shared.materials.smoke)));
@@ -245,7 +259,7 @@ export class ChunkView {
     const d = Math.hypot(Math.max(-x, 0, x - size), Math.max(-z, 0, z - size));
     if (d >= detail.reach) return this.dropDetail();
     if (!this.detail) {
-      this.grid ??= gridTexture(this.chunk.heights, m);
+      this.grid ??= gridTexture(this.chunk.ledges.ground, m);
       this.raised ??= this.material(true);
       if (detail.grass.length) this.grass ??= createGrassMaterial({ mask: this.mask, relief: this.relief, grid: this.grid }, this.shared.ground, this.chunk.maskSize, size, this.shared.night);
       this.detail = new GroundDetail(detail, this.chunk.detailTiles, size, this.raised, this.grass, this.terrain.geometry.boundingSphere!, this.group);
@@ -291,7 +305,7 @@ export class ChunkView {
   setDistance(d: number): void {
     const near = d < SHADOW_RANGE;
     if (!this.holed) {
-      const index = d < 380 ? this.shared.topology.fine : this.shared.topology.coarse;
+      const index = d < 380 || this.cap ? this.shared.topology.fine : this.shared.topology.coarse;
       if (this.terrain.geometry.index !== index) this.terrain.geometry.setIndex(index);
     }
     if (this.paint) this.paint.userData.near = d < PAINT_RANGE;
@@ -310,10 +324,11 @@ export class ChunkView {
     const all = sight.box(x - 6, low - SKIRT, z - 6, x + s + 6, this.tall, z + s + 6, this.near);
     const ground = all ? sight.box(x, low - SKIRT, z, x + s, high + 2, z + s, false) : 0;
     Sight.show(this.terrain, ground);
+    if (this.cap) Sight.show(this.cap, ground);
     if (this.paint) Sight.show(this.paint, this.paint.userData.near ? ground : 0);
     for (const { mesh } of this.props) Sight.show(mesh, mesh.userData.near ? (mesh.castShadow ? all : all & ~SHADE) : 0);
     for (const { mesh, box } of this.structures) Sight.show(mesh, sight.box(...box, this.near));
-    if (this.detail) this.detail.cull(sight, x, z, this.chunk.heights, this.shared.manifest.terrainCell);
+    if (this.detail) this.detail.cull(sight, x, z, this.chunk.ledges.ground, this.shared.manifest.terrainCell);
   }
 
   dispose(): void {
@@ -327,6 +342,7 @@ export class ChunkView {
     this.mask.dispose();
     this.relief.dispose();
     this.grid?.dispose();
+    this.cap?.geometry.dispose();
     this.paint?.geometry.dispose();
     this.smoke?.geometry.dispose();
     this.structures.forEach((s) => s.mesh.geometry.dispose());

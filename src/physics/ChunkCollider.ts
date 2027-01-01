@@ -13,7 +13,7 @@ export class ChunkCollider {
 
     // Rapier wants column-major heights: rows run along z, columns along x.
     const h = new Float32Array(n * n);
-    for (let c = 0; c < n; c++) for (let r = 0; r < n; r++) h[c * n + r] = chunk.heights[(r + 1) * w + c + 1];
+    for (let c = 0; c < n; c++) for (let r = 0; r < n; r++) h[c * n + r] = chunk.ledges.ground[(r + 1) * w + c + 1];
     world.createCollider(
       RAPIER.ColliderDesc.heightfield(cells, cells, h, { x: size, y: 1, z: size })
         .setTranslation(size / 2, 0, size / 2).setFriction(0.3).setCollisionGroups(GROUND_GROUPS), this.body);

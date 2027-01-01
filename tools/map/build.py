@@ -12,7 +12,7 @@ import shapely
 from twb import buildings as bl
 from twb import foot as ft
 from twb import looks as lk
-from twb import overview, trams
+from twb import cliffs, overview, trams
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -103,6 +103,12 @@ def main(name):
     log(f"ways {len(ways)}, buildings {len(blds)}, dropped {phantoms} that stood on a street")
 
     terrain = Terrain(region, dem, ways, water, log)
+    if region.elevation == "landboard":
+        # No walls through houses, streets or along water.
+        keep = [shapely.buffer(b["geom"], 1.0) for b in blds if b["base"] < 3]
+        keep += [shapely.buffer(w.line, w.width / 2 + 0.3, cap_style="flat") for w in ways if not w.deck]
+        keep += [shapely.buffer(g, 3.0) for g, _ in water]
+        terrain.ledges = cliffs.Ledges(terrain, cliffs.faces(wide, near, log), np.array(keep), log)
     feet = ft.footbridges(data["segment"], ways, terrain.sample, log)
     decks = [w for w in ways if w.deck] + feet
     piers = ft.piers(decks, ways, water, terrain.sample, log)
@@ -179,6 +185,13 @@ def main(name):
         if h.max() <= -2.9 and (cx, cz) not in bin_b and (cx, cz) not in bin_d:
             continue  # open sea
         S = {"height": zq(h).ravel()}
+        if terrain.ledges:
+            at_low, z_low = terrain.lowered(region, cx, cz)
+            if len(at_low):
+                S["low_at"], S["low_z"] = at_low.astype("u2"), zq(z_low)
+            for k, p in zip(("cap", "face", "shut"), terrain.ledges.chunk(cx - region.cx[0], cz - region.cz[0])):
+                if len(p):
+                    S[f"{k}_xy"], S[f"{k}_z"] = pack_xy(p[:, :2], cx, cz, CHUNK), zq(p[:, 2])
         for k, tiled in layers.items():
             S[f"{k}_xy"], S[f"{k}_n"] = pack_rings(sf.rings_of(tiled[t]), cx, cz, CHUNK)
 

@@ -93,6 +93,12 @@ export class ColliderBuilder {
     this.i.push(o, o + 1, o + 2, o, o + 2, o + 3);
   }
 
+  tri(p: ArrayLike<number>): void {
+    const o = this.p.length / 3;
+    for (let k = 0; k < 9; k++) this.p.push(p[k]);
+    this.i.push(o, o + 1, o + 2);
+  }
+
   build() {
     return { vertices: new Float32Array(this.p), indices: new Uint32Array(this.i) };
   }
