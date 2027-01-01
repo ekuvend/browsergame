@@ -1,3 +1,4 @@
+import { WAY } from '../map/build/lanes';
 import type { Link, Node } from './LaneGraph';
 
 /** Metres between two points of a route. */
@@ -96,6 +97,10 @@ export class Route {
   halts: Halt[] = [];
   link: Link;
   lane: number;
+  /** The stretches the route runs on: where distance 0 and the last point of each lane lie on the route. */
+  legs: { link: Link; lane: number; zero: number; till: number }[] = [];
+  /** What the last arrows in this lane allow, as bits; 0 = no arrows. */
+  private ways = 0;
   /** How far along its lane the last point lies. */
   private at: number;
   /** Bridge deck or ground under each point. */
@@ -107,6 +112,12 @@ export class Route {
     this.at = at;
     this.halt(link, at);
     this.follow(at, at + 0.01);
+    this.enter(link, this.lane, at);
+  }
+
+  private enter(link: Link, lane: number, at: number): void {
+    this.legs.push({ link, lane, zero: this.end - at, till: Infinity });
+    if (link.arrows.length) this.ways = link.arrows[lane] ?? 0;
   }
 
   get end(): number {
@@ -155,7 +166,10 @@ export class Route {
     if (!options.length) return false;
     // Most people stay on the bigger street.
     const wrong = (a: number) => (a > 0.5 && this.lane > 0) || (a < -0.5 && this.lane < l.lanes.length - 1) ? 0.01 : 1;
-    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * wrong(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))) * (this.bus && o.rank > BUS_RANK ? 0.001 : 1));
+    // Painted arrows bind where there is a choice.
+    const painted = l.to.arms > 2 && options.length > 1 ? this.ways : 0, way = (a: number) => (a > 0.5 ? WAY.right : a < -0.5 ? WAY.left : WAY.ahead);
+    const barred = (a: number) => (painted ? (painted & way(a) ? 1 : 0.0005) : wrong(a));
+    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * barred(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))) * (this.bus && o.rank > BUS_RANK ? 0.001 : 1));
     let roll = this.random() * weight.reduce((a, b) => a + b, 0), next = options[0];
     for (let i = 0; i < options.length; i++) if ((roll -= weight[i]) <= 0) { next = options[i]; break; }
 
@@ -166,6 +180,8 @@ export class Route {
     const wide = Math.abs(angle) < 0.15 && l.lanes[this.lane] === next.lanes[lane] ? 0.5 : (3 + 6 * bend) * (this.bus ? 1.5 : 1);
     const cut = Math.max(this.at, here.length - Math.min(wide + (angle > 0 ? 1.5 : 0), here.length * 0.45)), into = Math.min(wide + (angle > 0 ? 1.5 : 0), there.length * 0.45);
     this.follow(this.at, cut);
+    this.legs[this.legs.length - 1].till = this.end;
+    if (l.to.arms > 2) this.ways = 0;
     const enter = Math.min(this.end, this.end + here.length - cut - mouth(l, this.lane)), p = this.tip(here, cut), q = this.tip(there, into);
     // Curve through the point where both lanes would meet.
     const cross = p.dx * q.dz - p.dz * q.dx, dx = q.x - p.x, dz = q.z - p.z, gap = Math.hypot(dx, dz);
@@ -186,6 +202,7 @@ export class Route {
     this.lane = lane;
     this.at = into;
     this.halt(next, into);
+    this.enter(next, lane, into);
     return true;
   }
 
@@ -214,6 +231,7 @@ export class Route {
       this.bridge.splice(0, drop);
       this.start += drop * STEP;
       this.crossings = this.crossings.filter((c) => c.leave > from - 12);
+      this.legs = this.legs.filter((l) => l.till > from - 12);
       this.halts = this.halts.filter((h) => h.at > from - 6);
     }
     return open;

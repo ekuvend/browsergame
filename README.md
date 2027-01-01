@@ -3,7 +3,7 @@
 Open-world winter driving, for now in the browser, on a map of the real Tallinn.
 Streets, houses, trees, street lamps and bridges come from open geodata.
 
-**State:** early MVP. All of mainland Tallinn (1,240 km of streets, 69,000 buildings), one drivable car (an E36 M3), 8,900 parked ones, moving traffic with buses, and people on foot.
+**State:** early MVP. All of mainland Tallinn (1,240 km of streets, 69,000 buildings), one drivable car (an E36 M3), 8,900 parked ones, moving traffic with buses and trams, and people on foot.
 
 ![Ploughing through a snowbank on Laagna tee](docs/snow-plough.jpg)
 ![Slide on Vabaduse väljak, snow blown from the wheels](docs/snow-slide.jpg)
@@ -12,6 +12,7 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 ![Blue hour in Kalasadama](docs/blue-hour.jpg)
 ![Night on Lossi plats](docs/night.jpg)
 ![Bus at a stop in Mustamäe](docs/bus-stop.jpg)
+![Tram in the city centre](docs/tram.jpg)
 ![Footbridge over Laagna tee, Lasnamäe](docs/footbridge.jpg)
 ![Sõpruse puiestee, blue hour](docs/mustamae.jpg)
 ![Town map](docs/town-map.jpg)
@@ -85,7 +86,7 @@ Rebuild the cars (own models, cut by script, no downloads):
 ```bash
 pip install -r tools/car/requirements.txt
 python tools/car/build.py     # the E36
-python tools/car/fleet.py     # other cars and the bus
+python tools/car/fleet.py     # other cars, the bus and the tram
 ```
 
 ## Docs

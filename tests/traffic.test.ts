@@ -3,13 +3,10 @@ import { LaneGraph, type SignalSpot } from '../src/traffic/LaneGraph';
 import { lightAt } from '../src/traffic/signals';
 import { signalSpots, stopSpots } from '../src/traffic/spots';
 import { Traffic } from '../src/traffic/Traffic';
+import { overlap, seeded } from './streets';
 import { loadChunk, manifest } from './helpers';
 
 const S = manifest.chunkSize;
-const seeded = (seed: number) => () => {
-  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-  return seed / 4294967296;
-};
 const graphOf = (x0: number, x1: number, z0: number, z1: number) => {
   const g = new LaneGraph(), have = new Set(manifest.chunks.map((c) => c.join()));
   for (const [cx, cz] of manifest.chunks) {
@@ -37,11 +34,12 @@ describe('traffic', () => {
     expect(lit.length).toBeGreaterThan(40);
   });
 
-  it('drives for five minutes without a crash, a jam or a red light run', () => {
-    const t = new Traffic(town.g, { count: 40, random: seeded(7) }), dt = 1 / 30;
+  it.each([7, 8, 10])('drives for five minutes without a crash, a jam or a red light run, throw %i', (seed) => {
+    const t = new Traffic(town.g, { count: 40, random: seeded(seed) }), dt = 1 / 30;
     const buses = new Set<number>(), calls = new Set<object>();
     let hits = 0, km = 0, red = 0, still = 0, all = 0, worst = 0;
-    const last = new Map<number, number>();
+    const last = new Map<number, { route: object; nose: number }>();
+    const moved = new Set<object>();
     const where: string[] = [];
     for (let k = 0; k < 300 / dt; k++) {
       const clock = k * dt;
@@ -53,9 +51,10 @@ describe('traffic', () => {
         if (d.bus) buses.add(d.id);
         if (d.served) calls.add(d.served);
         worst = Math.max(worst, d.stuck);
-        const nose = d.s + d.half - d.base / 2, was = last.get(d.id) ?? nose;
+        const nose = d.s + d.half - d.base / 2, before = last.get(d.id), was = before?.route === d.route ? before.nose : nose;
+        if (d.swap) moved.add(d.swap);
         for (const h of d.route.halts) if (was < h.at && nose >= h.at && lightAt(clock, h.phase) === 'red' && lightAt(clock - 1, h.phase) === 'red') red++;
-        last.set(d.id, nose);
+        last.set(d.id, { route: d.route, nose });
       }
       if (k % 6) continue;
       for (const [i, a] of t.drivers.entries()) for (const b of t.drivers.slice(i + 1)) {
@@ -64,23 +63,14 @@ describe('traffic', () => {
         if (overlap(a, b)) { hits++; if (where.length < 12) where.push(`${a.id}/${b.id} @${a.x.toFixed()},${a.z.toFixed()} v${a.speed.toFixed(1)}/${b.speed.toFixed(1)}`); }
       }
     }
-    console.log(`${t.drivers.length} cars, ${km.toFixed(1)} km, ${((still / all) * 100).toFixed(0)} % standing, longest wait ${worst.toFixed(0)} s, ${hits} overlaps, ${red} red lights run, ${buses.size} buses at ${calls.size} stops`, where);
+    console.log(`${t.drivers.length} cars, ${km.toFixed(1)} km, ${((still / all) * 100).toFixed(0)} % standing, longest wait ${worst.toFixed(0)} s, ${hits} overlaps, ${red} red lights run, ${buses.size} buses at ${calls.size} stops, ${moved.size} changes of lane`, where);
     expect(calls.size).toBeGreaterThan(2);
     expect(km).toBeGreaterThan(40);
-    expect(hits).toBeLessThan(30);
+    expect(hits).toBe(0);
+    expect(moved.size).toBeGreaterThan(20);
     expect(red).toBe(0);
     expect(still / all).toBeLessThan(0.5);
   }, 60000);
 });
 
-type Box = { x: number; z: number; yaw: number; half: number; wide: number };
-/** Separating axis test for two cars. */
-function overlap(a: Box, b: Box): boolean {
-  const dx = b.x - a.x, dz = b.z - a.z;
-  for (const q of [a, b]) for (const [ux, uz] of [[Math.sin(q.yaw), -Math.cos(q.yaw)], [Math.cos(q.yaw), Math.sin(q.yaw)]]) {
-    const reach = (c: Box) => Math.abs(Math.sin(c.yaw) * ux - Math.cos(c.yaw) * uz) * c.half + Math.abs(Math.cos(c.yaw) * ux + Math.sin(c.yaw) * uz) * c.wide;
-    if (Math.abs(dx * ux + dz * uz) > reach(a) + reach(b)) return false;
-  }
-  return true;
-}
 export type { SignalSpot };

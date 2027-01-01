@@ -1,4 +1,4 @@
-import { LANE_STRIDE, type LaneData } from '../map/build/lanes';
+import { ARROW_STRIDE, LANE_STRIDE, type LaneData } from '../map/build/lanes';
 
 /** A traffic light at the kerb: where it stands, which way its drivers go, its phase. */
 export interface SignalSpot { x: number; z: number; goX: number; goZ: number; phase: number }
@@ -22,6 +22,8 @@ export interface Link {
   back: Link | null;
   /** Light at this distance along, if any. */
   light: { at: number; phase: number } | null;
+  /** Ways each lane may take at the next junction, as bits of WAY; 0 = nothing painted. */
+  arrows: number[];
   /** No way out except turning round. */
   dead: boolean;
 }
@@ -105,7 +107,7 @@ export class LaneGraph {
         b.arms++;
         if (hi - lo < (oneway ? ONE_WAY : TWO_WAY) || length < 0.05 || a === b) continue;
         const make = (l: Float32Array, from: Node, to: Node, forward: boolean): Link => {
-          const link: Link = { line: l, length, rank, bridge: bridge > 0, lanes: lanesFor(lo, hi, oneway > 0, forward), from, to, back: null, light: null, dead: false };
+          const link: Link = { line: l, length, rank, bridge: bridge > 0, lanes: lanesFor(lo, hi, oneway > 0, forward), from, to, back: null, light: null, arrows: [], dead: false };
           from.out.push(link);
           to.into.push(link);
           links.push(link);
@@ -119,6 +121,7 @@ export class LaneGraph {
         go.back.back = go;
       }
     for (const { signals } of this.chunks.values()) for (const s of signals) this.place(s, links);
+    for (const { x, z, lanes: { arrows: a } } of this.chunks.values()) for (let i = 0; i < a.length; i += ARROW_STRIDE) this.paint(a[i] + x, a[i + 1] + z, a[i + 2], a[i + 3], a[i + 4], links);
 
     // Streets that lead nowhere are left to those who live there. Where the
     // loaded map ends the street goes on, so that is no dead end.
@@ -131,6 +134,25 @@ export class LaneGraph {
     }
     this.links = links;
     return true;
+  }
+
+  /** Gives a lane the turn arrow painted on it. */
+  private paint(x: number, z: number, gx: number, gz: number, ways: number, links: Link[]): void {
+    let best: Link | null = null, lane = 0, cost = 1.7;
+    for (const l of links) {
+      const p = l.line, n = p.length;
+      if (Math.min(Math.abs(p[0] - x), Math.abs(p[n - 3] - x)) > l.length + 12) continue;
+      for (let i = 3; i < n; i += 3) {
+        const ax = p[i - 3], az = p[i - 1], dx = p[i] - ax, dz = p[i + 2] - az, len = Math.hypot(dx, dz);
+        if (len < 0.05 || (dx * gx + dz * gz) / len < 0.85) continue;
+        const along = ((x - ax) * dx + (z - az) * dz) / len, side = ((z - az) * dx - (x - ax) * dz) / len;
+        if (along < -0.5 || along > len + 0.5) continue;
+        for (const [k, o] of l.lanes.entries()) if (Math.abs(side - o) < cost) [best, lane, cost] = [l, k, Math.abs(side - o)];
+      }
+    }
+    if (!best) return;
+    // A row repeats the same arrow. Where they differ the last one before the junction counts, and it may be worn.
+    best.arrows[lane] = (best.arrows[lane] ?? 0) | ways;
   }
 
   /** Hangs a light on the stretch it is meant for. */

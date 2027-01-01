@@ -141,7 +141,7 @@ export class Game {
         this.world.look(this.camera, dt);
         env.setFocus(this.vehicle.position, this.vehicle.heading, this.vehicle.speed);
         this.town.update(run, env.now.night);
-        this.sound.near(this.town.traffic.drivers, this.camera);
+        this.sound.near(this.town.noisy(), this.camera);
         this.world.night.night = view.night = env.now.night;
         this.hud.update(this.vehicle);
         this.map.update(this.vehicle.position.x, this.vehicle.position.z, this.vehicle.heading);

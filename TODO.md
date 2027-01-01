@@ -17,7 +17,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
 - [ ] Better own figures for people. The fallback is plain
-- [ ] Traffic: overtaking, trams, lane choice by turn arrows
+- [ ] Trams on their real lines (the open data has tracks and stops, no line numbers)
 - [ ] People: stops, doors, dogs, bags
 
 ## Testing
@@ -31,12 +31,16 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] E36 gearbox and clutch feel
 - [ ] Firefox and Safari
 - [ ] Gamepad with a real controller. Only simulated input was tested
-- [ ] Bus sound: buses sound like cars
+- [ ] Bus sound and tram sound (motor whine, rumble, bell), heard by a person
 - [ ] Traffic and people, played by a person: is it fair, is it too full
 - [ ] Sound of passing cars, heard by a person. Checked only that it runs
 
 ## Completed
 
+- [x] Overtaking: drivers change lanes round slow cars and buses, and move back to the right
+- [x] Lanes follow the turn arrows painted on the road, where the photo shows them
+- [x] Cars see the corners of others that stand across their way (up to 240 clipped moments in a five-minute run, now 0 to 2)
+- [x] Trams on the real tracks: 40 km, 89 named stops. They keep to lights, give way at switches and brake for cars, people and you. Solid: a car bounces off (8 rams at 36 km/h). Nobody was run over in 15 simulated minutes at three places; pavements keep off the rails
 - [x] Whole mainland Tallinn in one region (street check of 1,240 km, furniture check, pictures in eight districts)
 - [x] Town map and small map, start anywhere (browser check, pictures)
 - [x] Buses with stops (5-minute traffic test, pictures)
@@ -115,7 +119,11 @@ A task moves to Completed only after a test or a look at the running game.
 - Stairs of footbridges are placed by rule
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
 - Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
-- Trams, rails and crossings are drawn but have no function
+- Trams wander over the network; they do not follow real lines. Sidings and depots are left out
+- Cars still brush a corner now and then in tight junctions: 2 moments in 40 simulated minutes (8 test runs)
+- Turn arrows are known for 867 places only; elsewhere the lane rule is right lane right, left lane left
+- No turn signals on other cars
+- Trains do not run; railway crossings are only drawn
 
 ## Research
 

@@ -17,8 +17,18 @@ export interface LaneData {
   info: Float32Array<ArrayBuffer>;
   walkPoints: Float32Array<ArrayBuffer>;
   walkStart: Uint32Array<ArrayBuffer>;
+  /** Turn arrows measured on the road: x, z, direction x, z, ways allowed (see WAY). */
+  arrows: Float32Array<ArrayBuffer>;
 }
 
+/** Ways a turn arrow allows, as bits. */
+export const WAY = { ahead: 1, right: 2, left: 4 };
+/** In the order of ARROWS in tools/map/twb/ortho.py. */
+const ARROW_WAYS = [1, 2, 4, 3, 5];
+export const ARROW_STRIDE = 5;
+
+/** Half the width a tram sweeps, plus a step. Nobody strolls there. */
+const TRACK = 1.9;
 /** Room a parked car takes from the street, kerb to mirror. */
 const PARKED = 2.1;
 
@@ -27,6 +37,19 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
   const points: number[] = [], start = [0], info: number[] = [], walkPoints: number[] = [], walkStart = [0];
   const at = (k: number) => [xy[k * 2] * XY, zq.length ? zq[k] / m.heightScale + m.heightBase : 0, xy[k * 2 + 1] * XY] as const;
   const driven = (i: number) => DRIVEN.indexOf(m.roadClasses[attr[i * 4 + 1]]);
+
+  const rails: number[] = [], railAt = raw.get('rail_xy'), railKind = raw.get('rail_kind');
+  raw.parts('rail', (a, b, i) => {
+    if (railKind[i] === 1) for (let k = a + 1; k < b; k++) rails.push(railAt[k * 2 - 2] * XY, railAt[k * 2 - 1] * XY, railAt[k * 2] * XY, railAt[k * 2 + 1] * XY);
+  });
+  const onTrack = (x: number, z: number) => {
+    for (let i = 0; i < rails.length; i += 4) {
+      const ax = rails[i], az = rails[i + 1], dx = rails[i + 2] - ax, dz = rails[i + 3] - az;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < TRACK * TRACK) return true;
+    }
+    return false;
+  };
 
   // Streets may cross in the middle of a way. Cut them there.
   const seen = new Map<number, number>(), id = (k: number) => xy[k * 2] * 65536 + xy[k * 2 + 1];
@@ -81,7 +104,7 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
         for (let o = 0.9; o <= 6.6; o += 0.4) {
           const x = cx + nx * (half + o), z = cz + nz * (half + o);
           if (x < 0.5 || z < 0.5 || x > m.chunkSize - 0.5 || z > m.chunkSize - 0.5) continue;
-          if (room.walk(x, z) < 0.35 || room.road(x, z) > -0.4 || room.bank(x, z) > 0.12 || !room.free(x, z)) continue;
+          if (room.walk(x, z) < 0.35 || room.road(x, z) > -0.4 || room.bank(x, z) > 0.12 || !room.free(x, z) || onTrack(x, z)) continue;
           const c = Math.abs(o - last) + Math.abs(o - 2) * 0.15;
           if (c < cost) [best, cost] = [o, c];
         }
@@ -101,6 +124,11 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
     }
     end();
   }
+  const arrows: number[] = [], arrowAt = raw.get('arrow_xy'), arrowInfo = raw.get('arrow_attr');
+  for (let i = 0; i < arrowInfo.length / 4; i++) {
+    const a = (arrowInfo[i * 4 + 2] / 65536) * Math.PI * 2;
+    arrows.push(arrowAt[i * 2] * XY, arrowAt[i * 2 + 1] * XY, Math.cos(a), -Math.sin(a), ARROW_WAYS[arrowInfo[i * 4]]);
+  }
   const f = (v: number[]) => new Float32Array(v), u = (v: number[]) => new Uint32Array(v);
-  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart) };
+  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart), arrows: f(arrows) };
 }

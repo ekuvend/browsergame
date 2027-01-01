@@ -29,7 +29,7 @@ export interface Walker {
 }
 
 /** A car as people see it. */
-export interface Threat { x: number; z: number; yaw: number; speed: number; vx: number; vz: number; half: number; wide: number; player: boolean }
+export interface Threat { x: number; z: number; yaw: number; speed: number; vx: number; vz: number; half: number; wide: number; player: boolean; /** A tram cannot steer, so people get off its track. */ rail?: boolean }
 
 export interface PeopleOptions {
   count: number;
@@ -261,7 +261,7 @@ export class People {
         w.x += c * out * push;
         w.z += s * out * push;
       }
-      if (w.pace === 'run' || v < 2.2 || (!t.player && w.pace !== 'cross')) continue;
+      if (w.pace === 'run' || v < 2.2 || (!t.player && !t.rail && w.pace !== 'cross')) continue;
       // On course to be hit within the next moments?
       const along = (dx * t.vx + dz * t.vz) / v, side = (dx * -t.vz + dz * t.vx) / v, time = along / v, margin = t.wide + (Math.abs(right) < 3 ? 0.75 : 0.45);
       const alarm = horn && t.player && along > 0 && along < 16 && Math.abs(side) < 3.2;

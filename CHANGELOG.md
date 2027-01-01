@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Trams on the real tracks and at the real stops, with lights, bell and motor sound. They have right of way: cars wait
+- Drivers change lanes to pass slow cars and buses, and obey painted turn arrows
+- Fixed: cars clipped each other's corners in tight junctions. The old test ran one lucky seed; it now runs three and allows none
 - The whole mainland town: Lasnamäe, Mustamäe, Õismäe, Kopli, Pirita, Nõmme, Kakumäe and all between
 - Town map (Tab): click any street and start there. Small map in the corner (U)
 - Eight more start places, one in each big district

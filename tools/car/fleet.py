@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Everyday cars for the street sides: public/cars/fleet.glb.
 
-Five body types of no maker, from a few numbers each, and a town bus, in two levels of detail.
+Five body types of no maker, from a few numbers each, a town bus and a tram in three parts, in two levels of detail.
 One mesh per level. Vertex alpha says what a face is made of, see KIND.
 """
 import sys
@@ -17,6 +17,7 @@ import shapely
 sys.path.insert(0, str(Path(__file__).parent))
 import e36  # noqa: E402
 from bus import Bus  # noqa: E402
+from tram import Tram  # noqa: E402
 from build import OUT, Glb, index, soft_occlusion  # noqa: E402
 from shape import Shop, box, creased, front, gradient, mirror_x, outline, side, smax, smin, table, top, union  # noqa: E402
 
@@ -38,6 +39,7 @@ CARS = {
 BUDGET = {"near": {"paint": 3600, "glass": 420, "matt": 700, "snow": 900, "tyre": 900, "rim": 900, "lamp": 160, "tail": 160, "plate": 24, "sign": 60},
           "far": {"paint": 420, "glass": 90, "matt": 60, "snow": 150, "tyre": 190, "rim": 90, "lamp": 16, "tail": 16, "plate": 4, "sign": 12}}
 MORE = {"bus": {"near": {"paint": 1700, "cabin": 700, "glass": 60, "matt": 900, "snow": 600}, "far": {"paint": 300, "cabin": 200, "glass": 20, "matt": 130}}}
+MORE |= {f"tram{p}": {"near": {"paint": 1500, "cabin": 600, "matt": 1100, "snow": 450, "rim": 800}, "far": {"paint": 260, "cabin": 160, "glass": 40, "matt": 170, "rim": 30}} for p in ("front", "mid", "rear")}
 
 
 class Car:
@@ -197,7 +199,7 @@ def make(job):
 
 
 def all_cars():
-    return {name: Car(**spec) for name, spec in CARS.items()} | {"bus": Bus()}
+    return {name: Car(**spec) for name, spec in CARS.items()} | {"bus": Bus()} | {f"tram{p}": Tram(p) for p in ("front", "mid", "rear")}
 
 
 def main(out, *names):

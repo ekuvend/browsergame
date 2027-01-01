@@ -12,6 +12,9 @@ export const PAINTS = [0x8d9196, 0x5c6065, 0xd9dcdd, 0x15171a, 0x2a2d31, 0xb7bab
 /** Town buses. The colours are made up, like the bus. */
 export const BUS_PAINTS = [0x2c6e4f, 0xd9dcdd, 0x2c6e4f, 0x1f5a8a].map((c) => new THREE.Color(c));
 
+/** Trams of no operator. */
+export const TRAM_PAINTS = [0xa32a1e, 0xd6d8d6, 0xc8661c, 0xa32a1e].map((c) => new THREE.Color(c));
+
 export async function loadFleet(url: string): Promise<FleetCar[]> {
   const scene = (await new GLTFLoader().loadAsync(url)).scene, out: FleetCar[] = [];
   for (const o of scene.children) {

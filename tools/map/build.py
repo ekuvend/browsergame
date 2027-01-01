@@ -12,7 +12,7 @@ import shapely
 from twb import buildings as bl
 from twb import foot as ft
 from twb import looks as lk
-from twb import overview
+from twb import overview, trams
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -301,6 +301,7 @@ def main(name):
         chunks.append([cx, cz])
 
     overview.write(OUT / "overview.json", region, ways, woods, log)
+    trams.write(OUT / "trams.json", data["segment"], data["infrastructure"], [w for w in decks if w.cls != "foot"], log)
     manifest = {
         "format": 1,
         "version": digest.hexdigest()[:12],

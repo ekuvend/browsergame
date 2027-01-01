@@ -4,7 +4,7 @@ import workletUrl from './engine.worklet.ts?worker&url';
 import { brown, crunch, streetEcho, white } from './noises';
 
 /** Another car, as the ear needs it. */
-export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; bus?: boolean }
+export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; kind: 'car' | 'bus' | 'tram' }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -172,23 +172,43 @@ export class CarSound implements System {
       found.push({ c: car, d, pan, tone: 343 / (343 + Math.max(-60, Math.min(60, closing))) });
       if (car.honk && c.currentTime - (this.honked.get(car.id) ?? -9) > 2.5) {
         this.honked.set(car.id, c.currentTime);
-        this.horn(0.5 * Math.min(1, 9 / d), pan, 0.86 + ((car.id * 37) % 10) * 0.035);
+        if (car.kind === 'tram') this.bell(0.5 * Math.min(1, 14 / d), pan);
+        else this.horn(0.5 * Math.min(1, 9 / d), pan, 0.86 + ((car.id * 37) % 10) * 0.035);
       }
     }
     found.sort((a, b) => a.d - b.d);
     const heard = found.slice(0, this.passing.length), free = this.passing.filter((p) => !heard.some((h) => h.c.id === p.id));
     for (const h of heard) {
-      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), loud = Math.min(1, ((h.c.bus ? 8 : 5) / h.d) ** 1.3);
+      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), tram = h.c.kind === 'tram', bus = h.c.kind === 'bus', loud = Math.min(1, ((h.c.kind === 'car' ? 5 : 8) / h.d) ** 1.3);
       const to = (p: AudioParam, value: number) => p.setTargetAtTime(value, now, 0.05);
       s.id = h.c.id;
       to(s.pan.pan, h.pan);
       to(s.bed.gain.gain, 0.30 * loud * v ** 1.2);
-      to(s.bed.filter.frequency, (420 + 700 * v) * h.tone);
+      // Steel on steel rumbles lower than tyres.
+      to(s.bed.filter.frequency, (tram ? 190 + 420 * v : 420 + 700 * v) * h.tone);
       // A bus engine turns slower and is heard standing too.
-      to(s.humGain.gain, (h.c.bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
-      to(s.hum.frequency, (h.c.bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
+      to(s.humGain.gain, (tram ? 0.07 * v : bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
+      // The motors of a tram whine up with the speed, without gears.
+      to(s.hum.frequency, (tram ? 70 + 26 * h.c.speed : bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
     }
     for (const s of this.passing) if (!heard.some((h) => h.c.id === s.id)) for (const g of [s.bed.gain, s.humGain]) g.gain.setTargetAtTime(0, c.currentTime, 0.1);
+  }
+
+  /** Two strokes on a tram's bell. */
+  private bell(volume: number, side: number): void {
+    const c = this.ctx!, pan = c.createStereoPanner();
+    pan.pan.value = side;
+    pan.connect(this.shell);
+    for (const stroke of [0, 0.28]) for (const [hz, loud, fade] of [[1180, 1, 0.9], [2790, 0.45, 0.45], [4630, 0.2, 0.2]]) {
+      const t = c.currentTime + stroke, o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(volume * loud, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + fade);
+      o.connect(g).connect(pan);
+      o.start(t);
+      o.stop(t + fade);
+    }
   }
 
   horn(volume = 0.5, side = 0, pitch = 1): void {

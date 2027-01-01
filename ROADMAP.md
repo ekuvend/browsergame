@@ -10,5 +10,5 @@ are kept apart from the page, so a desktop shell stays possible.
 4. **Cars:** E36 (first version done), then E30 / E46 / E39-class cars, front- and all-wheel drive, damage look.
    Real brand names and badges need a licence check first.
 5. **Game:** missions, garage, parts and tuning, money, saves. Town map and minimap are done.
-6. **Living city:** traffic, buses and people (first version done), trams, day and night (done, by key), changing weather, ploughs that clear streets and fresh snow.
+6. **Living city:** traffic, buses, trams and people (first version done), day and night (done, by key), changing weather, ploughs that clear streets and fresh snow.
 7. **Together:** hosting, then multiplayer.

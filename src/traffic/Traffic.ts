@@ -3,7 +3,7 @@ import { BUS_RANK, Route, STEP, type Crossing } from './Route';
 import { lightAt } from './signals';
 
 /** Something on or near the road that drivers must not hit. Two or three discs along its length. */
-export interface Hazard { x: number; z: number; /** heading, clockwise from north */ yaw: number; speed: number; half: number; radius: number }
+export interface Hazard { x: number; z: number; /** heading, clockwise from north */ yaw: number; speed: number; half: number; radius: number; /** A tram: it goes on by itself, nobody drives round it. */ rail?: boolean }
 
 export type Mood = 'drive' | 'crashed';
 
@@ -21,6 +21,12 @@ export interface Driver {
   wide: number;
   /** Swerve to the left of the lane, m. */
   dodge: number;
+  /** Small step aside for a tram, left is positive, metres. */
+  lean: number;
+  /** Change of lane under way: metres from the new lane at its start (left is positive), where it began, how long it takes. */
+  swap: { off: number; from: number; over: number } | null;
+  /** Seconds until it thinks of changing lanes again. */
+  settled: number;
   /** Seconds without moving although it wants to. */
   stuck: number;
   braking: boolean;
@@ -55,6 +61,8 @@ export interface TrafficOptions {
 }
 
 const NEAR = 110, FAR = 400;
+/** Radius that fills the corner of a car, m. */
+const CORNER = 0.25;
 /** Hard but believable braking on snow. */
 const BRAKE = 2.4;
 const CAR = { base: 2.65, half: 2.2, wide: 0.9 }, BUS = { base: 5.9, half: 6, wide: 1.28 };
@@ -70,6 +78,8 @@ export class Traffic {
   readonly drivers: Driver[] = [];
   /** Things put on the road from outside: the player, people. */
   hazards: Hazard[] = [];
+  /** Where trams will be in the next seconds: x, z along each track. */
+  claims: number[][] = [];
   private next = 1;
   private random: () => number;
   private version = -1;
@@ -100,6 +110,8 @@ export class Traffic {
         continue;
       }
       d.think -= dt;
+      d.settled -= dt;
+      if (d.swap && d.s - d.base > d.swap.from + d.swap.over) d.swap = null;
       if (d.think <= 0) {
         d.think = 0.1;
         this.decide(d, clock);
@@ -164,7 +176,7 @@ export class Traffic {
     if (this.drivers.some((o) => Math.hypot(o.x - px, o.z - pz) < 10 + size.half + o.half) || this.hazards.some((h) => Math.hypot(h.x - px, h.z - pz) < 12 + size.half)) return;
     if (!route.extend(0, 60) || route.end < 20 + size.half) return;
     const d: Driver = {
-      id: this.next++, route, s: route.start + size.base + 1, speed: 0, mood: 'drive', dice: this.random(), half: size.half, wide: size.wide, base: size.base, bus, halt: null, served: null, dwell: 0, dodge: 0, stuck: 0, braking: false,
+      id: this.next++, route, s: route.start + size.base + 1, speed: 0, mood: 'drive', dice: this.random(), half: size.half, wide: size.wide, base: size.base, bus, halt: null, served: null, dwell: 0, dodge: 0, lean: 0, swap: null, settled: 4 + this.random() * 8, stuck: 0, braking: false,
       x: px, y: 0, z: pz, yaw: 0, pitch: 0, bridge: false, since: 0, honk: false, haste: 0.88 + this.random() * 0.24, accel: 0, think: this.random() * 0.1, passes: [],
     };
     route.sample(d.s, spot);
@@ -182,13 +194,13 @@ export class Traffic {
       if (!spot.bridge) spot.y = height(spot.x, spot.z);
       if (!tail.bridge) tail.y = height(tail.x, tail.z);
     }
-    const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz) || 1;
-    d.yaw = Math.atan2(dx, -dz);
+    const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz) || 1, front = aside(d, d.s), rear = aside(d, d.s - d.base), off = d.dodge + d.lean + (front + rear) / 2;
+    d.yaw = Math.atan2(dx, -dz) - Math.atan2(front - rear, len);
     d.pitch = Math.atan2(spot.y - tail.y, len);
     // Left of the direction of travel is (dz, -dx).
-    d.x = (spot.x + tail.x) / 2 + (dz / len) * d.dodge;
+    d.x = (spot.x + tail.x) / 2 + (dz / len) * off;
     d.y = (spot.y + tail.y) / 2;
-    d.z = (spot.z + tail.z) / 2 - (dx / len) * d.dodge;
+    d.z = (spot.z + tail.z) / 2 - (dx / len) * off;
     d.bridge = spot.bridge || tail.bridge;
   }
 
@@ -235,6 +247,11 @@ export class Traffic {
       } else if (gap > -1) stopAt(gap);
     }
 
+    this.keepOffRails(d, nose, look, stopAt);
+    const lean = this.lean(d, nose) - d.lean;
+    // Wheels only move sideways while they roll.
+    d.lean += Math.sign(lean) * Math.min(Math.abs(lean), 0.02 + 0.015 * Math.min(v, 6));
+
     // Whatever is on the road ahead.
     const ahead = this.blocked(d, look + 4, d.dodge);
     if (ahead) {
@@ -244,6 +261,7 @@ export class Traffic {
       accel = Math.max(accel, -7);
       if (gap < 0.8) accel = Math.min(accel, -5);
     }
+    if (d.settled <= 0 && !d.swap && !d.dodge && d.dwell <= 0) this.changeLane(d, ahead);
     // Standing behind something that will not move: go round when the other lane is free.
     d.honk = false;
     const parked = !!ahead && ahead.fixed && Math.abs(ahead.speed) < 0.3;
@@ -284,6 +302,49 @@ export class Traffic {
     stopAt(Math.max(d.halt.s - nose + 0.8, 0.1));
   }
 
+  /** Trams go first wherever a street meets their track. Who is between the rails already drives on and clears them. */
+  private keepOffRails(d: Driver, nose: number, look: number, stopAt: (gap: number) => void): void {
+    if (d.stuck > 25) return;
+    for (const c of this.claims) {
+      if (c.length < 4 || Math.hypot(c[0] - d.x, c[1] - d.z) > look + 80 || toLine(c, d.x, d.z) < 1.6) continue;
+      for (let s = 0; s < look; s += STEP / 2) {
+        d.route.sample(nose + s, spot);
+        const away = toLine(c, spot.x, spot.z);
+        if (away > 2.5) continue;
+        // A lane that only runs beside the track has nothing to wait for.
+        let least = away;
+        for (let k = 1; k <= 8 && least > 1.5; k++) {
+          d.route.sample(nose + s + k, spot);
+          least = Math.min(least, toLine(c, spot.x, spot.z));
+        }
+        if (least > 1.5) break;
+        if (s > 0.5) stopAt(s - 0.5);
+        else if (away > 1.5) stopAt(0);
+        break;
+      }
+    }
+  }
+
+  /** Where a lane runs tight along the track, cars keep to the far side of it while a tram is there. */
+  private lean(d: Driver, nose: number): number {
+    let want = 0;
+    for (const h of this.hazards) {
+      if (!h.rail || h.half < 1 || Math.hypot(h.x - d.x, h.z - d.z) > 30) continue;
+      const fx = Math.sin(h.yaw), fz = -Math.cos(h.yaw);
+      for (const k of [-1, -0.5, 0, 0.5, 1]) for (let s = -2 * d.half; s < 14; s += STEP) {
+        d.route.sample(nose + s, spot);
+        d.route.sample(nose + s - 1, tail);
+        const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz);
+        if (len < 0.2) continue;
+        const qx = h.x + fx * k * h.half - spot.x, qz = h.z + fz * k * h.half - spot.z, left = (qx * dz - qz * dx) / len, room = d.wide + h.radius + 0.4;
+        if (Math.abs((qx * dx + qz * dz) / len) > STEP * 0.6 || Math.abs(left) > room || Math.abs(left) < room - 0.8) continue;
+        const need = left > 0 ? left - room : left + room;
+        if (Math.abs(need) > Math.abs(want)) want = need;
+      }
+    }
+    return want;
+  }
+
   /** Right of way: whoever is in the junction, then the bigger street, then the right hand. */
   private mayEnter(d: Driver, c: Crossing, gap: number): boolean {
     if (c.light) return this.free(d, c);
@@ -309,6 +370,53 @@ export class Traffic {
     return !this.booked.some((b) => b.driver !== d && conflict(d, c, b.driver, b.crossing));
   }
 
+  /** Moves over to pass someone slow, and back to the right when there is room. */
+  private changeLane(d: Driver, ahead: { gap: number; speed: number } | null): void {
+    d.settled = 0.6;
+    const v = d.speed, leg = d.route.legs.find((l) => d.s >= l.zero && d.s < l.till), { route } = d;
+    if (!leg || leg.link.lanes.length < 2 || d.passes.length || d.honk) return;
+    const at = d.s - leg.zero, over = Math.max(20, v * 3.2), back = d.base + 7, left = (leg.link.light?.at ?? leg.link.length) - at;
+    if (at < back + 1 || left < over + 22 || route.crossings.some((c) => c.enter < d.s + over + 12 && c.leave > d.s - 2)) return;
+    route.sample(d.s, spot);
+    const wish = spot.pace * d.haste;
+    // Who waits for a light does not count as slow.
+    const red = route.halts.some((h) => h.at > d.s && h.at - d.s < 90 && d.s + (ahead?.gap ?? 0) > h.at - 60);
+    const slow = ahead && !red && ahead.gap < 10 + v * 2.2 && ahead.speed < wish - 2.5;
+    const to = slow && !d.bus ? [leg.lane + 1, leg.lane - 1] : v > 5 && leg.lane > 0 && this.random() < 0.12 ? [leg.lane - 1] : [];
+    for (const lane of to) {
+      if (lane < 0 || lane >= leg.link.lanes.length) continue;
+      const next = new Route(leg.link, lane, at - back, this.random, d.bus), off = leg.link.lanes[lane] - leg.link.lanes[leg.lane];
+      if (!next.extend(back, back + over + 45)) continue;
+      // The same street may turn off differently from the other lane; the change itself must stay on this stretch.
+      if (next.legs[0].till < back + over + 8) continue;
+      const trial: Driver = { ...d, route: next, s: back, swap: { off, from: back, over } };
+      const free = this.blocked({ ...trial, swap: null }, 45 + v * 2, 0), room = slow ? Math.max(14 + v, ahead.gap + 9) : 26 + v * 2.5;
+      if (free && free.gap < room && free.speed < Math.max(v, (ahead?.speed ?? 0) + 2)) continue;
+      if (!this.clearBeside(d, off)) continue;
+      Object.assign(d, { route: next, s: back, swap: trial.swap, settled: 7 + this.random() * 9, halt: null });
+      return;
+    }
+  }
+
+  /** Nobody next to us or coming up in the lane `off` metres aside (the new lane lies at -off, left is positive). */
+  private clearBeside(d: Driver, off: number): boolean {
+    const fx = Math.sin(d.yaw), fz = -Math.cos(d.yaw), v = d.speed;
+    const near = (x: number, z: number, half: number, speed: number) => {
+      const ox = x - d.x, oz = z - d.z, along = ox * fx + oz * fz, side = ox * fz - oz * fx;
+      if (Math.abs(side + off) > 2.3) return false;
+      const touch = d.half + half;
+      return along < touch + 3 + Math.max(0, v - speed) * 2 && along > -(touch + 5 + speed * 0.9 + Math.max(0, speed - v) * 3.5);
+    };
+    for (const o of this.drivers) {
+      if (o === d) continue;
+      if (near(o.x, o.z, o.half, o.speed)) return false;
+      if (!o.swap) continue;
+      o.route.sample(o.s, ghost);
+      if (near(ghost.x, ghost.z, o.half, o.speed)) return false;
+    }
+    return !this.hazards.some((h) => near(h.x, h.z, h.half, Math.max(0, h.speed * Math.cos(h.yaw - d.yaw))));
+  }
+
   /** First thing in the way: gap from the bumper, and its speed along our road. */
   private blocked(d: Driver, reach: number, dodge: number, back = 0): { gap: number; speed: number; fixed: boolean } | null {
     let best: { gap: number; speed: number; fixed: boolean } | null = null;
@@ -317,35 +425,65 @@ export class Traffic {
       const away = Math.hypot(x - d.x, z - d.z);
       if (away > reach + 6 + half + d.half) return;
       const fx = Math.sin(yaw), fz = -Math.cos(yaw), room = d.wide + radius + 0.12;
-      for (const k of half > 3 ? [-1, -0.5, 0, 0.5, 1] : half > 1 ? [-1, 0, 1] : [0]) {
-        const px = x + fx * k * (half - radius), pz = z + fz * k * (half - radius);
+      const spotAt = (px: number, pz: number, r: number, room: number) => {
         for (let s = 0; s <= reach + back; s += STEP) {
-          if (best && from + s - radius - nose > best.gap) break;
+          if (best && from + s - r - nose > best.gap) break;
           d.route.sample(from + s, spot);
           d.route.sample(from + s - 1, tail);
           const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz);
           if (len < 0.2) continue;
-          const lx = dz / len, lz = -dx / len, qx = px - spot.x - lx * dodge, qz = pz - spot.z - lz * dodge;
+          const lx = dz / len, lz = -dx / len, off = dodge + d.lean + aside(d, from + s), qx = px - spot.x - lx * off, qz = pz - spot.z - lz * off;
           const along = (qx * dx + qz * dz) / len, side = Math.abs(qx * lx + qz * lz);
           if (Math.abs(along) > STEP * 0.6 || side > room) continue;
-          const gap = Math.max(from + s + along - radius - nose, -back);
+          const gap = Math.max(from + s + along - r - nose, -back);
           if (!best || gap < best.gap) best = { gap, speed: speed * ((fx * dx + fz * dz) / len), fixed };
           break;
         }
+      };
+      for (const k of half > 3 ? [-1, -0.5, 0, 0.5, 1] : half > 1 ? [-1, 0, 1] : [0]) spotAt(x + fx * k * (half - radius), z + fz * k * (half - radius), radius, room);
+      // Discs leave the corners out. They matter when it stands across our way.
+      if (half < 1 || away > 9 + half + d.half || Math.abs(Math.sin(yaw - d.yaw)) < 0.12) return;
+      for (const end of [-1, 1]) for (const side of [-1, 1]) {
+        const a = end * (half - CORNER), b = side * (radius - CORNER);
+        spotAt(x + fx * a - fz * b, z + fz * a + fx * b, CORNER, d.wide + CORNER + 0.12);
       }
     };
     for (const o of this.drivers) if (o !== d) test(o.x, o.z, o.yaw, o.speed, o.half, o.wide, o.mood === 'crashed');
     // Two streams that join: the one who came later lets the other slip in first.
     if (!dodge && !back) for (const o of this.drivers) {
-      if (o.id >= d.id || o.speed < 0.8 || o.mood !== 'drive' || Math.hypot(o.x - d.x, o.z - d.z) > 16) continue;
+      if (o.mood !== 'drive' || o === d) continue;
+      // Somebody is moving over into our lane.
+      if (o.swap && Math.hypot(o.x - d.x, o.z - d.z) < 40) {
+        o.route.sample(o.s, ghost);
+        test(ghost.x, ghost.z, o.yaw, o.speed, 0.9, o.wide, false);
+      }
+      if (o.id >= d.id || o.speed < 0.8 || Math.hypot(o.x - d.x, o.z - d.z) > 16) continue;
       for (const t of [0.7, 1.5]) {
         o.route.sample(o.s + 0.8 + o.speed * t, ghost);
         test(ghost.x, ghost.z, o.yaw, o.speed, 0.9, o.wide, false);
       }
     }
-    for (const h of this.hazards) test(h.x, h.z, h.yaw, h.speed, h.half, h.radius, h.half > 1);
+    for (const h of this.hazards) test(h.x, h.z, h.yaw, h.speed, h.half, h.radius, h.half > 1 && !h.rail);
     return best;
   }
+}
+
+/** How far a change of lane still keeps the car from its new lane, at a point of its route. Left is positive. */
+function aside(d: Driver, s: number): number {
+  if (!d.swap) return 0;
+  const u = Math.max(0, Math.min(1, (s - d.swap.from) / d.swap.over));
+  return d.swap.off * (1 - u * u * (3 - 2 * u));
+}
+
+/** Distance from a point to a line of x, z pairs. */
+function toLine(c: number[], x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0; i + 3 < c.length; i += 2) {
+    const ax = c[i], az = c[i + 1], bx = c[i + 2] - ax, bz = c[i + 3] - az;
+    const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)));
+    best = Math.min(best, Math.hypot(ax + bx * u - x, az + bz * u - z));
+  }
+  return best;
 }
 
 /** Negative: `q` goes before `c`. */

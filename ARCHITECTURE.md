@@ -173,7 +173,25 @@ place, so they are the same on each visit.
 ### Buses
 
 A bus is a driver like the others with a longer wheelbase. It keeps to main streets and the nearside lane, and calls at
-`bus_stop` signs on its right. Every driver carries its own size, so trucks or trams only need a body and a rule for routes.
+`bus_stop` signs on its right. Every driver carries its own size, so trucks only need a body.
+
+### Changing lanes
+
+A route is a fixed line, so a driver who moves over gets a new route in the other lane. `swap` holds how far the car still
+is from it; it runs out over 20 m or more. Others see both places until it is done. Turn arrows come from the chunk
+(`arrows` in `lanes.ts`), hang on the lane they are painted in, and bind at the next junction with a choice.
+
+### Trams
+
+`tools/map/twb/trams.py` turns the tracks of the map into `world/trams.json`: directed runs from switch to switch, with
+stops. OSM draws tram tracks in the direction of travel, so no run is guessed; the largest part where every run leads back
+to every other is kept. `Trams.ts` moves three stiff parts on bogies along them, `TramBodies.ts` makes the nearest two solid.
+
+- Every pair of trams settles once who goes first where their tracks meet, and keeps to it. Two that each decide alone
+  end up both waiting or both going.
+- A tram claims the track it will reach in the next seconds. Cars stop before a claim they would cross; cars in a lane that
+  only runs beside the track lean away instead.
+- `tests/trams.test.ts` runs six minutes of town from several seeds and allows no touch at all. Try new seeds after a change.
 
 ## Performance rules
 

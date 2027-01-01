@@ -278,6 +278,10 @@ export class World implements System, SnowGround {
   }
 
   /** False past the edge of the built map. */
+  loaded(x: number, z: number): boolean {
+    return !!this.chunkAt(x, z);
+  }
+
   exists(x: number, z: number): boolean {
     return this.available.has(key(Math.floor(x / this.size), Math.floor(z / this.size)));
   }
