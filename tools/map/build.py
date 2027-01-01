@@ -12,7 +12,7 @@ import shapely
 from twb import buildings as bl
 from twb import foot as ft
 from twb import looks as lk
-from twb import cliffs, overview, trams
+from twb import cliffs, overview, trains, trams
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -145,7 +145,9 @@ def main(name):
               "ice": sf.clip_all([g for g, s in water if not s], boxes)}
     seg = data["segment"]
     seg = seg[(seg.subtype == "rail") & seg.class_.isin(("standard_gauge", "tram", "unknown", "narrow_gauge"))]
+    seg = seg[[rd.laid(r) for r in seg.itertuples()]]
     rails, rail_kind = seg.geom.values, (seg.class_ == "tram").values.astype(int)
+    wired = trains.write(OUT / "trains.json", data["segment"], data["infrastructure"], ways, decks, near, log)
     rail_tree = shapely.STRtree(rails)
 
     # Things that belong to exactly one chunk go by centre.
@@ -201,7 +203,8 @@ def main(name):
             for g in shapely.get_parts(rails[i].intersection(boxes[t])):
                 if g.geom_type == "LineString":
                     lines.append(shapely.get_coordinates(g))
-                    kinds.append(rail_kind[i])
+                    under = not rail_kind[i] and g.intersection(wired).length > 0.6 * g.length
+                    kinds.append(2 if under else rail_kind[i])
         S["rail_xy"], S["rail_n"] = pack_rings(lines, cx, cz, CHUNK)
         S["rail_kind"] = np.array(kinds, "u1")
 

@@ -4,7 +4,7 @@ import workletUrl from './engine.worklet.ts?worker&url';
 import { brown, crunch, streetEcho, white } from './noises';
 
 /** Another car, as the ear needs it. */
-export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; kind: 'car' | 'bus' | 'tram' }
+export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; kind: 'car' | 'bus' | 'tram' | 'train' }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -178,23 +178,24 @@ export class CarSound implements System {
       if (car.honk && c.currentTime - (this.honked.get(car.id) ?? -9) > 2.5) {
         this.honked.set(car.id, c.currentTime);
         if (car.kind === 'tram') this.bell(0.5 * Math.min(1, 14 / d), pan);
+        else if (car.kind === 'train') this.horn(0.9 * Math.min(1, 40 / d), pan, 0.78, 1.5);
         else this.horn(0.5 * Math.min(1, 9 / d), pan, 0.86 + ((car.id * 37) % 10) * 0.035);
       }
     }
     found.sort((a, b) => a.d - b.d);
     const heard = found.slice(0, this.passing.length), free = this.passing.filter((p) => !heard.some((h) => h.c.id === p.id));
     for (const h of heard) {
-      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), tram = h.c.kind === 'tram', bus = h.c.kind === 'bus', loud = Math.min(1, ((h.c.kind === 'car' ? 5 : 8) / h.d) ** 1.3);
+      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), train = h.c.kind === 'train', tram = train || h.c.kind === 'tram', bus = h.c.kind === 'bus', loud = (train ? 1.5 : 1) * Math.min(1, ((h.c.kind === 'car' ? 5 : train ? 14 : 8) / h.d) ** 1.3);
       const to = (p: AudioParam, value: number) => p.setTargetAtTime(value, now, 0.05);
       s.id = h.c.id;
       to(s.pan.pan, h.pan);
       to(s.bed.gain.gain, 0.30 * loud * v ** 1.2);
       // Steel on steel rumbles lower than tyres.
-      to(s.bed.filter.frequency, (tram ? 190 + 420 * v : 420 + 700 * v) * h.tone);
+      to(s.bed.filter.frequency, (train ? 130 + 300 * v : tram ? 190 + 420 * v : 420 + 700 * v) * h.tone);
       // A bus engine turns slower and is heard standing too.
       to(s.humGain.gain, (tram ? 0.07 * v : bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
       // The motors of a tram whine up with the speed, without gears.
-      to(s.hum.frequency, (tram ? 70 + 26 * h.c.speed : bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
+      to(s.hum.frequency, (train ? 55 + 15 * h.c.speed : tram ? 70 + 26 * h.c.speed : bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
     }
     for (const s of this.passing) if (!heard.some((h) => h.c.id === s.id)) for (const g of [s.bed.gain, s.humGain]) g.gain.setTargetAtTime(0, c.currentTime, 0.1);
   }
@@ -216,7 +217,26 @@ export class CarSound implements System {
     }
   }
 
-  horn(volume = 0.5, side = 0, pitch = 1): void {
+  /** One stroke of the bell at a level crossing. */
+  ping(volume: number, side: number): void {
+    const c = this.ctx;
+    if (!c || volume < 0.004) return;
+    const pan = c.createStereoPanner(), t = c.currentTime;
+    pan.pan.value = side;
+    pan.connect(this.shell);
+    for (const [hz, loud, fade] of [[1560, 1, 0.5], [3920, 0.3, 0.22]]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(volume * loud, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + fade);
+      o.connect(g).connect(pan);
+      o.start(t);
+      o.stop(t + fade);
+    }
+  }
+
+  horn(volume = 0.5, side = 0, pitch = 1, long = 0.5): void {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter();
@@ -225,8 +245,8 @@ export class CarSound implements System {
     f.Q.value = 0.5;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(volume, t + 0.02);
-    g.gain.setValueAtTime(volume, t + 0.5);
-    g.gain.linearRampToValueAtTime(0, t + 0.56);
+    g.gain.setValueAtTime(volume, t + long);
+    g.gain.linearRampToValueAtTime(0, t + long + 0.06);
     const pan = c.createStereoPanner();
     pan.pan.value = side;
     f.connect(g).connect(pan).connect(this.shell);
@@ -236,7 +256,7 @@ export class CarSound implements System {
       o.frequency.value = hz;
       o.connect(f);
       o.start(t);
-      o.stop(t + 0.6);
+      o.stop(t + long + 0.1);
     }
   }
 

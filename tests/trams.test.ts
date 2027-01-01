@@ -19,7 +19,7 @@ it('every track leads on, and has stops on the way', () => {
   for (const n of ['Hobujaama', 'Kadriorg', 'Kopli', 'Lennujaam', 'Tondi', 'Vabaduse väljak', 'Balti jaam']) expect(names).toContain(n);
 });
 
-it.each([1, 3, 21, 33])('trams share the streets for six minutes, throw %i', (seed) => {
+it.each([1, 5, 13, 19, 21, 28, 33, 34])('trams share the streets for six minutes, throw %i', (seed) => {
   const g = new LaneGraph(), x0 = -3, x1 = 5, z0 = -4, z1 = 4;
   for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
     const c = loadChunk(cx, cz, 16);

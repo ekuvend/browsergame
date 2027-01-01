@@ -1,7 +1,7 @@
 import type { SignalSpot } from './LaneGraph';
 import { lightAt } from './signals';
 import { overlap } from './overlap';
-import type { Driver, Hazard } from './Traffic';
+import { CORNER, type Driver, type Hazard } from './Traffic';
 
 /** Written by tools/map/twb/trams.py: points in cm, each a step from the last; runs that follow; stops; heights on bridges, cm. */
 export type TramFile = { p: number[]; n: number[]; s: [at: number, name: string][]; z?: number[] }[];
@@ -359,13 +359,19 @@ export class Trams {
         best = { gap: 0, speed: 0 };
         return;
       }
-      for (const k of half > 3 ? [-1, -0.5, 0, 0.5, 1] : half > 1 ? [-1, 0, 1] : [0]) {
-        const ox = x + fx * k * (half - radius), oz = z + fz * k * (half - radius);
-        for (let s = 0; s <= look && !(best && s - radius > best.gap); s += STEP) {
+      const points = (half > 3 ? [-1, -0.5, 0, 0.5, 1] : half > 1 ? [-1, 0, 1] : [0]).map((k) => [fx * k * (half - radius), fz * k * (half - radius), radius]);
+      // Discs leave the corners out.
+      if (half > 1) for (const end of [-1, 1]) for (const side of [-1, 1]) {
+        const a = end * (half - CORNER), b = side * (radius - CORNER);
+        points.push([fx * a - fz * b, fz * a + fx * b, CORNER]);
+      }
+      for (const [dx, dz, r] of points) {
+        const ox = x + dx, oz = z + dz;
+        for (let s = 0; s <= look && !(best && s - r > best.gap); s += STEP) {
           const q = this.sample(t, t.s + s, spot), ax = ox - q.x, az = oz - q.z, along = ax * q.dx + az * q.dz;
-          const side = Math.abs(ax * q.dz - az * q.dx), room = COACH.wide + radius + 0.25;
+          const side = Math.abs(ax * q.dz - az * q.dx), room = COACH.wide + r + 0.25;
           if (Math.abs(along) > STEP / 2 || side > room + 1.5 || (side > room && side > room + this.swing(t, s))) continue;
-          const gap = Math.max(0, s + along - radius);
+          const gap = Math.max(0, s + along - r);
           if (!best || gap < best.gap) best = { gap, speed: Math.max(0, speed * (fx * q.dx + fz * q.dz)) };
           break;
         }

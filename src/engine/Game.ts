@@ -158,6 +158,8 @@ export class Game {
     this.events.on('impact', ({ speed }) => pad.shake(speed / 8));
 
     this.town = new Town(this.world, this.physics.world, this.scene, this.camera, this.vehicle, this.quality.life, baseUrl, (_, speed) => this.sound.impact(Math.min(speed * 0.35, 4)));
+    this.town.onSnap = () => this.sound.impact(3);
+    this.town.onRing = (x, y, z) => this.sound.ping(0.5 * Math.min(1, 12 / this.camera.position.distanceTo(new THREE.Vector3(x, y, z))), 0);
     const rules: System = {
       fixedUpdate: (dt) => {
         this.device.read(this.vehicle.controls);

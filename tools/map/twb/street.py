@@ -134,20 +134,26 @@ class Signals:
                 tags.append(t)
             elif r.class_ == "crossing" and (t.get("crossing") == "traffic_signals" or t.get("crossing:signals") == "yes"):
                 walk.append(r.geom)
-        lost = 0
-        done = set()
+        lost, inner = 0, 0
+        done, later = set(), []
         for p, t in zip(nodes, tags):
             for w, s, sign in self._approaches(p, t):
                 key = (id(w), sign, int(s // 12))
                 if key in done:
                     continue
                 done.add(key)
-                lost += not self._vehicle(w, s, sign)
+                if not self._vehicle(w, s, sign):
+                    later.append((w, s, sign))
+        for a in later:
+            if self._covered(*a):
+                inner += 1
+            elif not any(self._vehicle(*b) for b in self._upstream(*a)) and not self._vehicle(*a, far=True):
+                lost += 1
         cars = len(self.poles)
         for p in walk:
             self._people(p)
         self._phases()
-        log(f"  signals: {len(nodes)} nodes -> {cars} poles at the kerb ({lost} had no room), "
+        log(f"  signals: {len(nodes)} nodes -> {cars} poles at the kerb ({inner} more are inside a junction that has lights before it, {lost} had no room), "
             f"{len(self.poles) - cars} for people")
 
     def _approaches(self, p, t):
@@ -195,16 +201,53 @@ class Signals:
         return not len(self.road.query(p, predicate="dwithin", distance=gap)) \
             and not len(self.walls.query(p, predicate="dwithin", distance=0.3))
 
-    def _beside(self, w, s, side):
+    def _upstream(self, w, s, sign, reach=45.0, step=5.0):
+        """Places further back on the way that leads here, one after the other."""
+        left, seen = reach, {id(w)}
+        while True:
+            back = s if sign > 0 else w.line.length - s
+            for d in np.arange(step, min(back, left), step):
+                yield w, s - sign * d, sign
+            left -= back
+            if left <= 0:
+                return
+            node = w.nodes[0] if sign > 0 else w.nodes[-1]
+            _, n = frame(w.line, np.array([0.5 if sign > 0 else max(w.line.length - 0.5, 0)]))
+            go, best = np.array([-n[0, 1], n[0, 0]]) * sign, None
+            for a, end in self.ends.get(node, []):   # `end` = the way runs into the node
+                if id(a) in seen or a.cls == "service" or (a.oneway and end < 0):
+                    continue
+                _, m = frame(a.line, np.array([a.line.length - 0.5 if end > 0 else 0.5]))
+                same = float(np.array([-m[0, 1], m[0, 0]]) * end @ go)
+                if same > 0.75 and (best is None or same > best[0]):
+                    best = same, a, end
+            if best is None:
+                return
+            _, w, sign = best
+            s = w.line.length if sign > 0 else 0.0
+            seen.add(id(w))
+
+    def _covered(self, w, s, sign):
+        """Who comes here has passed a light for this direction just before."""
+        for a, t, g in ((w, s, sign), *self._upstream(w, s, sign)):
+            c, n = frame(a.line, np.array([float(np.clip(t, 0, a.line.length))]))
+            way = np.arctan2(n[0, 0] * g, -n[0, 1] * g)
+            for x, y, _, _, phase in self.poles:
+                if np.hypot(x - c[0, 0], y - c[0, 1]) < a.width / 2 + 7 and np.cos(phase - way) > 0.8:
+                    return True
+        return False
+
+    def _beside(self, w, s, side, reach=5.1):
         """First free spot outward from the kerb, or None."""
         c, n = frame(w.line, np.array([float(np.clip(s, 0, w.line.length))]))
-        for out in np.arange(0.6, 5.1, 0.4):
+        for out in np.arange(0.6, reach, 0.4):
             q = c[0] + n[0] * side * (w.width / 2 + out)
             if self._free(*q):
                 return q
         return None
 
-    def _vehicle(self, w, s, sign):
+    def _vehicle(self, w, s, sign, far=False):
+        line = None
         stop = [q for q in self.paint.stop_at if q[0] is w and q[2] == sign and abs(q[1] - s) < 25]
         if stop:
             s = min(stop, key=lambda q: abs(q[1] - s))[1]
@@ -217,18 +260,20 @@ class Signals:
                 if len(k):
                     s = w.line.project(shapely.centroid(boxes[k[0]])) - sign * (3.6)
             s = float(np.clip(s, 1, max(w.line.length - 1, 1)))
-            self.paint.stop_line(w, s, sign)
-            self.paint.stop_at.append((w, s, sign))
+            line = w, s, sign
         for e in (1.5, 0.5, 3.0, -1.0, 5.0, -3.0):
             for side in (sign, -sign) if w.oneway else (sign,):
-                q = self._beside(w, s + sign * e, side)
+                q = self._beside(w, s + sign * e, side, 8.5 if far else 5.1)
                 if q is None:
                     continue
+                if line:
+                    self.paint.stop_line(*line)
+                    self.paint.stop_at.append(line)
                 _, n = frame(w.line, np.array([float(np.clip(s, 0, w.line.length))]))
                 go = np.array([-n[0, 1], n[0, 0]]) * sign   # travel direction
                 lanes = self.paint.lanes.get(id(w), [0.0])
                 count = len(lanes) if w.oneway else sum(1 for t in lanes if t * sign > 0)
-                mast = count >= 3 and side == sign
+                mast = (count >= 3 or far) and side == sign
                 self.poles.append((*q, "signal_arm" if mast else "signal", _turn(*-go), np.arctan2(go[1], go[0])))
                 return True
         return False

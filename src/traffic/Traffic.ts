@@ -1,3 +1,4 @@
+import type { Crossing as Gate } from './Trains';
 import type { Zebra } from './zebras';
 import type { LaneGraph, Link, StopSpot } from './LaneGraph';
 import { BUS_RANK, Route, STEP, type Crossing } from './Route';
@@ -65,7 +66,7 @@ export interface TrafficOptions {
 
 const NEAR = 110, FAR = 400;
 /** Radius that fills the corner of a car, m. */
-const CORNER = 0.25;
+export const CORNER = 0.25;
 /** Hard but believable braking on snow. */
 const BRAKE = 2.4;
 const CAR = { base: 2.65, half: 2.2, wide: 0.9 }, BUS = { base: 5.9, half: 6, wide: 1.28 };
@@ -85,6 +86,8 @@ export class Traffic {
   claims: number[][] = [];
   /** Zebras with people at them, without lights. */
   zebras: Zebra[] = [];
+  /** Level crossings. */
+  gates: Pick<Gate, 'zone' | 'closed'>[] = [];
   private next = 1;
   private random: () => number;
   private version = -1;
@@ -279,6 +282,7 @@ export class Traffic {
 
     this.keepOffRails(d, nose, look, stopAt);
     this.letPass(d, nose, look, stopAt);
+    this.crossTracks(d, nose, look, ahead, stopAt);
     const lean = this.lean(d, nose) - d.lean;
     // Wheels only move sideways while they roll.
     d.lean += Math.sign(lean) * Math.min(Math.abs(lean), 0.02 + 0.015 * Math.min(v, 6));
@@ -345,18 +349,41 @@ export class Traffic {
       for (let s = 0; s < look; s += STEP / 2) {
         d.route.sample(nose + s, spot);
         const away = toLine(c, spot.x, spot.z);
-        if (away > 2.5) continue;
-        // A lane that only runs beside the track has nothing to wait for.
+        if (away > 3.3) continue;
+        // A lane that only runs beside the track has nothing to wait for, until it joins it.
         let least = away;
         for (let k = 1; k <= 8 && least > 1.5; k++) {
           d.route.sample(nose + s + k, spot);
           least = Math.min(least, toLine(c, spot.x, spot.z));
         }
-        if (least > 1.5) break;
+        if (least > 1.5) continue;
         if (s > 0.5) stopAt(s - 0.5);
         else if (away > 1.5) stopAt(0);
         break;
       }
+    }
+  }
+
+  /** Waits for a train, and never stops between the rails because of a queue behind them. */
+  private crossTracks(d: Driver, nose: number, look: number, ahead: { gap: number; speed: number } | null, stopAt: (gap: number) => void): void {
+    for (const { zone: c, closed } of this.gates) {
+      const queue = !!ahead && ahead.speed < 3;
+      if ((!closed && !queue) || Math.hypot((c.ax + c.bx) / 2 - d.x, (c.az + c.bz) / 2 - d.z) > look + 30) continue;
+      const line = [c.ax, c.az, c.bx, c.bz], away = (s: number) => {
+        d.route.sample(nose + s, spot);
+        return toLine(line, spot.x, spot.z);
+      };
+      let from = 0;
+      while (from < look && away(from) > c.half) from += STEP / 2;
+      if (from >= look) continue;
+      if (from < 0.3) {
+        // Crept over the line: still clear of the train, so stay.
+        if (away(0) > c.half - 0.9 && away(1) < away(0) && d.speed < 2.5) stopAt(0);
+        continue;
+      }
+      let to = from;
+      while (to < from + 60 && away(to) < c.half) to += STEP;
+      if ((closed || ahead!.gap < to + 2 * d.half + 2.5) && d.speed ** 2 < 2 * 4 * from) stopAt(from - 0.4);
     }
   }
 
@@ -380,16 +407,28 @@ export class Traffic {
   private lean(d: Driver, nose: number): number {
     let want = 0;
     for (const h of this.hazards) {
-      if (!h.rail || h.half < 1 || Math.hypot(h.x - d.x, h.z - d.z) > 30) continue;
+      if (!h.rail || h.half < 1 || Math.hypot(h.x - d.x, h.z - d.z) > 75) continue;
       const fx = Math.sin(h.yaw), fz = -Math.cos(h.yaw);
-      for (const k of [-1, -0.5, 0, 0.5, 1]) for (let s = -2 * d.half; s < 14; s += STEP) {
+      // One that comes towards us is here soon.
+      const far = fx * Math.sin(d.yaw) - fz * Math.cos(d.yaw) < -0.5 ? 14 + 2.2 * (d.speed + h.speed) : 14;
+      for (const k of [-1, -0.5, 0, 0.5, 1]) for (let s = -2 * d.half; s < far; s += STEP) {
         d.route.sample(nose + s, spot);
         d.route.sample(nose + s - 1, tail);
         const dx = spot.x - tail.x, dz = spot.z - tail.z, len = Math.hypot(dx, dz);
         if (len < 0.2) continue;
-        const qx = h.x + fx * k * h.half - spot.x, qz = h.z + fz * k * h.half - spot.z, left = (qx * dz - qz * dx) / len, room = d.wide + h.radius + 0.4;
-        if (Math.abs((qx * dx + qz * dz) / len) > STEP * 0.6 || Math.abs(left) > room || Math.abs(left) < room - 0.8) continue;
-        const need = left > 0 ? left - room : left + room;
+        const qx = h.x + fx * k * h.half - spot.x, qz = h.z + fz * k * h.half - spot.z, left = (qx * dz - qz * dx) / len, touch = d.wide + h.radius;
+        let room = touch + 0.4;
+        if (d.bus && Math.abs(left) < room + 1) {
+          // In a bend the ends of a bus swing out of the lane.
+          d.route.sample(nose + s - 6, tail);
+          const ax = spot.x - tail.x, az = spot.z - tail.z, turn = Math.abs(ax * dz - az * dx) / (len * (Math.hypot(ax, az) || 1));
+          room += Math.min(0.8, (turn / 3) * 0.5 * d.half * d.half);
+        }
+        if (Math.abs((qx * dx + qz * dz) / len) > STEP * 0.6 || Math.abs(left) > room) continue;
+        // Nose to nose nobody gets by unless the car pulls over to the right, kerb or not.
+        const meets = (fx * dx + fz * dz) / len < -0.85;
+        if (!meets && Math.abs(left) < touch - 0.4) continue;
+        const most = meets ? 2.6 : 1.6, need = Math.max(-most, Math.min(most, left > (meets ? -0.6 : 0) ? left - room : left + room));
         if (Math.abs(need) > Math.abs(want)) want = need;
       }
     }

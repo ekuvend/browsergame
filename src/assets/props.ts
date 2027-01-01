@@ -35,7 +35,7 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number, c
   paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 
 /** Lamps of a signal head, as a vertex number the shader can switch. */
-const LAMP = { red: 1, amber: 2, green: 3, stop: 4, walk: 5 };
+const LAMP = { red: 1, amber: 2, green: 3, stop: 4, walk: 5, left: 6, right: 7 };
 
 /** Marks a part as a lamp (or as dead metal, 0). */
 function lampId(g: THREE.BufferGeometry, id: number): THREE.BufferGeometry {
@@ -66,6 +66,8 @@ function head(x: number, y: number, z: number, lamps: (keyof typeof LAMP)[], boa
 const SIGNAL_GLSL = /* glsl */ `
   float signalOn(float lamp, float phase, float t) {
     float s = mod(t + phase * 22.0, 44.0), blink = step(0.5, fract(t));
+    // A level crossing: two red lights in turn while a train comes.
+    if (lamp > 5.5) return phase * abs(step(6.5, lamp) - blink);
     if (lamp < 1.5) return step(20.0, s);
     if (lamp < 2.5) return step(17.0, s) * step(s, 20.0) + step(42.5, s);
     if (lamp < 3.5) return step(s, 14.0) + step(14.0, s) * step(s, 17.0) * blink;
@@ -96,7 +98,7 @@ function signalMaterial(clock: { value: number }, rich: boolean, night: NightLig
       .replace('#include <common>', `#include <common>\nuniform float uClock; varying float vLamp; varying float vPhase;\n${SIGNAL_GLSL}`)
       .replace('#include <emissivemap_fragment>', `
         if (vLamp > 0.5) {
-          vec3 c = vLamp < 1.5 || (vLamp > 3.5 && vLamp < 4.5) ? vec3(1.0, 0.045, 0.02) : vLamp < 2.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.01, 1.0, 0.30);
+          vec3 c = vLamp < 1.5 || (vLamp > 3.5 && vLamp < 4.5) || vLamp > 5.5 ? vec3(1.0, 0.045, 0.02) : vLamp < 2.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.01, 1.0, 0.30);
           totalEmissiveRadiance += c * (0.02 + 2.6 * signalOn(floor(vLamp + 0.5), step(0.5, vPhase), uClock));
         }`);
     night.patch(s);
@@ -158,6 +160,17 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
   const walk = mergeGeometries([
     pole(0.05, 0.05, 2.9), ...head(0, 2.15, 0.14, ['stop', 'walk']), metal(new THREE.BoxGeometry(0.1, 0.18, 0.09).translate(0, 1.05, 0.07), 0xd8a51c),
   ]);
+  // Level crossing, seen by the drivers it stops: cross, two lights, the box of the arm. The arm is 1 m long and gets stretched.
+  const board = (turn: number) => [metal(new THREE.BoxGeometry(1.25, 0.15, 0.02).rotateZ(turn).translate(0, 3.05, 0.09 + turn * 0.02), 0xe9ecee),
+    ...[-1, 1].map((e) => metal(new THREE.BoxGeometry(0.22, 0.152, 0.024).translate(e * 0.52, 0, 0).rotateZ(turn).translate(0, 3.05, 0.09 + turn * 0.02), 0xb01c16))];
+  const light = (x: number, id: keyof typeof LAMP) => [lampId(paint(new THREE.CircleGeometry(0.11, 14).translate(x, 2.3, 0.175), 0x240a08), LAMP[id]),
+    metal(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 8, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, 2.3, 0.26), 0x141618)];
+  const gatePost = mergeGeometries([
+    pole(0.06, 0.06, 3.5), ...board(0.5), ...board(-0.5), metal(new THREE.BoxGeometry(0.78, 0.42, 0.06).translate(0, 2.3, 0.13), 0x0f1011), metal(new THREE.BoxGeometry(0.8, 0.05, 0.16).translate(0, 2.53, 0.13), 0xe6ecf4),
+    ...light(-0.22, 'left'), ...light(0.22, 'right'), metal(new THREE.BoxGeometry(0.42, 1.1, 0.34).translate(0.02, 0.55, 0.0), 0x8d9296), metal(new THREE.BoxGeometry(0.46, 0.06, 0.38).translate(0.02, 1.13, 0.0), 0xe6ecf4),
+  ]);
+  const gateArm = mergeGeometries([...Array.from({ length: 8 }, (_, i) => metal(new THREE.BoxGeometry(0.1251, 0.11, 0.045).translate(-(i + 0.5) / 8, 0, 0), i % 2 ? 0xe9ecee : 0xb01c16)),
+    metal(new THREE.BoxGeometry(1, 0.03, 0.05).translate(-0.5, 0.065, 0), 0xe6ecf4), ...[0.98, 0.55].map((x) => lampId(paint(new THREE.BoxGeometry(0.03, 0.09, 0.09).translate(-x, 0.12, 0), 0x300806), LAMP.left))]);
   const plant = (kind: PlantKind) => {
     const { look, shadow } = cardMaterial(kind, rich, night);
     return { geometry: plantCards(kind), material: look, shadow, castShadow: true, sized: true };
@@ -172,6 +185,8 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
     signal: { ...sign, geometry: signal, radius: 0.08, castShadow: false },
     signal_arm: { ...sign, geometry: arm, radius: 0.12, castShadow: false },
     signal_walk: { ...sign, geometry: walk, radius: 0.07, range: 180, castShadow: false },
+    gate_post: { ...sign, geometry: gatePost, radius: 0, castShadow: true },
+    gate_arm: { ...sign, geometry: gateArm, radius: 0, castShadow: true },
     mast: { geometry: mast, material: painted, radius: 0.13, range: 420, castShadow: true },
     shelter: { geometry: shelter, material: painted, radius: 0.7, range: 260, castShadow: true },
     bench: { geometry: bench, material: painted, radius: 0.3, range: 140, castShadow: true },

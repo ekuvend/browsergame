@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Trains run from the Baltic station to Pääsküla, Ülemiste and Liiva on the real tracks and call at the real halts
+- Level crossings have lights and bells, and arms where a street crosses. Cars wait, and never stop between the rails. An arm breaks if you drive through it
+- Contact wires and masts over the electric railway
+- Snow slides off sloped house roofs now and then, bursts on the ground, and can land on your car
+- Snow on the car grows while it snows, blows away at speed, and breaks off in plates when you brake hard, turn hard or hit something
+- Flakes melt on the warm windows into drops that join, run down, bend the view and get wiped
+- Fixed: cars and trams touched or stood nose to nose where the track bends over a lane. Cars pull over now, trams mind corners (21 runs of six minutes without a touch)
+- Fixed: bushes grew between the rails
+- Fixed: rails of Rail Baltica, still a building site, and of lifted tracks were drawn
+- Fixed: 99 traffic lights were counted as missing, or missing, inside big junctions. 12 places still have no room
 - People walk to a zebra when one is near, and cars stop for them
 - Fixed: people walked into the side of slow cars and buses
 - Snow lies thick on the roof and boot of the M3, with a soft rim; on the bonnet it melts

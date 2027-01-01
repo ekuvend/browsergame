@@ -181,11 +181,23 @@ A route is a fixed line, so a driver who moves over gets a new route in the othe
 is from it; it runs out over 20 m or more. Others see both places until it is done. Turn arrows come from the chunk
 (`arrows` in `lanes.ts`), hang on the lane they are painted in, and bind at the next junction with a choice.
 
+### Trains
+
+`tools/map/twb/trains.py` finds the way of each line over the real switches (Dijkstra, dearer on the left of two tracks),
+works out speeds from bends, halts, motors and brakes, and writes where the nose is at each second. It then searches waits
+and starting times until no two trains use a track at once. `Trains.ts` only looks things up by the clock, so a level
+crossing knows its train long before. A train never brakes for anybody, as in life.
+
+- Halts, tracks and switches are from the map. Speeds, times and the platform in the main station are ours. The line to
+  Liiva is single track and has a train each way every 30 minutes, the others every 10.
+- A crossing is where a street meets such a track on the level. Half its depth grows when the track comes in at a slant.
+- `tests/trains.test.ts` runs half an hour of all trains and ten minutes of traffic at each street crossing: no touch.
+
 ### Trams
 
 `tools/map/twb/trams.py` turns the tracks of the map into `world/trams.json`: directed runs from switch to switch, with
 stops. OSM draws tram tracks in the direction of travel, so no run is guessed; the largest part where every run leads back
-to every other is kept. `Trams.ts` moves three stiff parts on bogies along them, `TramBodies.ts` makes the nearest two solid.
+to every other is kept. `Trams.ts` moves three stiff parts on bogies along them, `RailBodies.ts` makes the nearest two solid.
 
 - Every pair of trams settles once who goes first where their tracks meet, and keeps to it. Two that each decide alone
   end up both waiting or both going.
@@ -214,10 +226,22 @@ pavement with no other road between, or people would walk over a side street uns
 near; drivers stop for the parts in use (`Traffic.letPass`) unless lights rule there. Run `tests/zebras.test.ts` with new
 seeds after a change.
 
-### Snow on the M3
+### Snow on the car, drops on the glass
 
-`snowCover.ts` looks straight down on the loaded model, finds level paint and builds one sheet over it, thin at the rim. It
-bridges shut lines. The bonnet has only a crust in the paint shader, as the engine is warm.
+`snowCover.ts` (`CarTop`) looks straight down on the loaded model in cells of 2.5 cm: how high the car is, where snow may
+lie, how far the rim is. `RoofSnow` keeps a fresh and a crusted layer in those cells. Snowfall adds, wind takes the loose
+part, heat from the cabin wets the sheet from below. `VehicleView.weather` gives it the acceleration the car feels; past
+what the sheet can hold it splits into plates, which slide over the same height field, leave the car, fall and burst.
+
+`Drops` is the windscreen from the seat: each flake that lands melts into a drop with a shape of its own. Drops join, run
+with gravity or the wind, leave beads, and bend the last finished picture (`PostPipeline.last`). Wipers take them.
+`wetGlass.ts` does the side and rear windows by formula only, as nobody looks at single drops there.
+
+### Snow from house roofs
+
+`build/eaves.ts` finds the lower edge of each sloped roof in the finished house mesh, so every kind of roof counts.
+`RoofFalls` picks one on the near side of a house every 16 to 38 s, or the nearest when the car hits something hard.
+Lumps slide down, tumble, and end in the movable snow (`SnowField.land`) or on the car (`RoofSnow.catch`).
 
 ### Stops, dogs and bags
 

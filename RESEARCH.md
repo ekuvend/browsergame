@@ -119,3 +119,9 @@ Search summaries give about 0.4 for winter tyres on packed snow
 ([Lund](https://lup.lub.lu.se/record/1452490)). With that value the rear-drive car
 needed 5 s to reach 26 km/h: honest but dull. The game uses 0.52, and keeps the
 order wet asphalt > packed snow > loose snow > ice.
+
+## Trains and crossings
+
+Tracks, switches and halts come from the map. Not found in any source we could open: closing times of Estonian level
+crossings, which crossings have arms, and the exact size of the local trains. Those numbers in the game are ours:
+lights 26 s before the train, arms from 6 s later, a train of 74 m.

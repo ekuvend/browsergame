@@ -102,7 +102,7 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addCaps(ledges, col);
   const placed = [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)];
   const cars = parkCars(raw, m, room);
-  const plants = buildProps(raw, m, [...placed, ...addShrubs(m, room, raw.cx, raw.cz)]);
+  const plants = buildProps(raw, m, [...placed, ...addShrubs(raw, m, room, raw.cx, raw.cz)]);
   const houses = solid.build(), fences = fence.build();
   return {
     cells: { solid: splitCells(houses, m.chunkSize), fence: splitCells(fences, m.chunkSize) }, tops: cover.build(ledges.ground, m.terrainCell),

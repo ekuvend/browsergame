@@ -3,7 +3,7 @@
 Open-world winter driving, for now in the browser, on a map of the real Tallinn.
 Streets, houses, trees, street lamps and bridges come from open geodata.
 
-**State:** early MVP. All of mainland Tallinn (1,240 km of streets, 69,000 buildings), one drivable car (an E36 M3), 8,900 parked ones, moving traffic with buses and trams that people get in and out of, and people and dogs on foot.
+**State:** early MVP. All of mainland Tallinn (1,240 km of streets, 69,000 buildings), one drivable car (an E36 M3), 8,900 parked ones, moving traffic with buses and trams that people get in and out of, trains with level crossings, and people and dogs on foot.
 
 ![Ploughing through a snowbank on Laagna tee](docs/snow-plough.jpg)
 ![Slide on Vabaduse väljak, snow blown from the wheels](docs/snow-slide.jpg)
@@ -15,6 +15,9 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 ![Getting into the tram at Vabaduse väljak](docs/tram.jpg)
 ![Walls of the Laagna tee canal](docs/laagna-wall.jpg)
 ![Snow on the M3](docs/m3-snow.jpg)
+![Hard braking: the snow slides over the windscreen](docs/roof-snow.jpg)
+![Flakes melt to drops on the glass](docs/drops.jpg)
+![Train at a level crossing](docs/train.jpg)
 ![A car shows where it turns](docs/turn-signal.jpg)
 ![Footbridge over Laagna tee, Lasnamäe](docs/footbridge.jpg)
 ![Sõpruse puiestee, blue hour](docs/mustamae.jpg)
@@ -34,7 +37,7 @@ npm run dev
 
 Open http://localhost:5173. Add `?q=low`, `?q=medium` (the default) or `?q=high` for quality.
 
-Add `?bench` and the game visits every start place by day and night, then shows a table with fps and GPU time. F3 shows the same numbers live. A slow machine first loses mirrors, sharpness, motion blur and mist, by itself.
+Add `?bench` and the game visits every start place by day and night, then shows a table with fps and GPU time. F3 shows the same numbers live. A slow machine first loses sharpness, mirrors, motion blur and mist, by itself.
 
 | Key | |
 |---|---|
@@ -89,7 +92,7 @@ Rebuild the cars (own models, cut by script, no downloads):
 ```bash
 pip install -r tools/car/requirements.txt
 python tools/car/build.py     # the E36
-python tools/car/fleet.py     # other cars, the bus and the tram
+python tools/car/fleet.py     # other cars, the bus, the tram and the train
 ```
 
 ## Docs

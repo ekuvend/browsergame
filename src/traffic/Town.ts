@@ -17,8 +17,10 @@ import { hasLights, mayWalk } from './signals';
 import { SnowPrints } from './SnowPrints';
 import { bodyOf, TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
-import { TramBodies } from './TramBodies';
-import { COACH, readTrams, tramStops, Trams, type TramFile } from './Trams';
+import { GateView } from './GateView';
+import { RailBodies } from './RailBodies';
+import { TRAIN, Trains, type Train, type TrainFile } from './Trains';
+import { COACH, readTrams, tramStops, Trams, type Tram, type TramFile } from './Trams';
 
 /** Figure pack the player may put next to the car model. */
 const PACK = 'cars/source/20_npc_characters_pack_-_lowpoly.glb';
@@ -31,7 +33,15 @@ export class Town {
   readonly traffic: Traffic;
   /** Empty until the tracks are loaded. */
   trams: Trams;
-  private coaches: TramBodies;
+  /** Empty until its tracks are loaded. */
+  readonly trains: Trains;
+  private gates: GateView;
+  private coaches: RailBodies<Tram>;
+  private carriages: RailBodies<Train>;
+  private chime = 0;
+  /** A level crossing rings: loudness and place. An arm broke. */
+  onRing: (x: number, y: number, z: number) => void = () => {};
+  onSnap: () => void = () => {};
   private bodies: TrafficBodies;
   private cars: TrafficView;
   readonly people: People;
@@ -67,8 +77,16 @@ export class Town {
     this.prints = new SnowPrints(world);
     this.bodies = new TrafficBodies(physics, this.traffic, world.fleet, () => {});
     this.trams = new Trams([], { count: 0, seen: this.seen, lamps: () => world.streets.lamps(), height: (x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN) });
-    this.coaches = new TramBodies(physics, this.trams);
-    this.cars = new TrafficView(this.traffic, this.trams, this.bodies, world.fleet, world.night, scene);
+    this.coaches = new RailBodies(physics, this.trams, 2, [COACH.end, COACH.mid, COACH.end].map((h) => h + COACH.gap / 2), COACH.wide, 1.6, 900);
+    this.trains = new Trains((x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN));
+    this.carriages = new RailBodies(physics, this.trains, 2, TRAIN.cars.map((l) => l / 2), TRAIN.wide, TRAIN.high / 2, 1000);
+    this.gates = new GateView(this.trains, world.prop('gate_post'), world.prop('gate_arm'), scene, (x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN));
+    this.traffic.gates = this.trains.crossings;
+    fetch(`${baseUrl}world/trains.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((f: TrainFile) => {
+      this.trains.lay(f);
+      this.gates.lay();
+    }, (e) => console.warn('No trains', e));
+    this.cars = new TrafficView(this.traffic, this.trams, this.trains, this.bodies, world.fleet, world.night, scene);
     this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, road: world.isRoad, onHit,
       lights: (ax, az, bx, bz) => mayWalk(world.clock.value, world.streets.lamps(), ax, az, bx, bz) });
     fetch(`${baseUrl}world/trams.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((f: TramFile) => {
@@ -124,6 +142,7 @@ export class Town {
     const fresh = this.fresh && this.world.streets.links.length > 0, { x, z } = v.position, clock = this.world.clock.value;
     this.traffic.hazards.length = this.afoot;
     this.trams.update(dt, clock, x, z, this.traffic.drivers, [...this.traffic.hazards, ...this.strollers], fresh);
+    this.trains.update(dt, clock, x, z);
     this.traffic.hazards.push(...this.trams.hazards());
     this.traffic.zebras = [...new Set(this.people.busy())].filter((z) => !hasLights(this.world.streets.lamps(), z.ax, z.az, z.bx, z.bz));
     this.traffic.claims = this.trams.list.map((t) => t.claim);
@@ -131,6 +150,7 @@ export class Town {
     if (fresh) this.fresh = false;
     this.bodies.beforeStep(dt);
     this.coaches.beforeStep(x, z);
+    this.carriages.beforeStep(x, z);
   }
 
   afterStep(): void {
@@ -148,6 +168,12 @@ export class Town {
       this.world.streets.refresh(this.world.unloaded);
     }
     this.walk(dt);
+    const lv = this.vehicle.body.linvel();
+    this.gates.update(dt, this.camera.position, { x: p.x, z: p.z, yaw: this.vehicle.heading, half: this.player.half, wide: this.player.radius, speed: this.vehicle.speed, vx: lv.x, vz: lv.z }, () => this.onSnap());
+    if ((this.chime -= dt) < 0) {
+      this.chime = 0.62;
+      for (const c of this.trains.crossings) if (c.closed && c.arm < 1 && Math.hypot(c.x - p.x, c.z - p.z) < 130) this.onRing(c.x, this.world.height(c.x, c.z) + 2.5, c.z);
+    }
     this.bodies.assign(p.x, p.z);
     this.cars.update(dt, this.camera.position, night);
     if (dt > 0) this.prints.update(Math.min(dt, 0.05), p.x, p.z, this.traffic.drivers, this.people.walkers, this.solids());
@@ -173,6 +199,11 @@ export class Town {
       turn.setFromEuler(euler.set(c.pitch, -c.yaw, 0, 'YXZ'));
       add(c, pose.compose(at.set(c.x, c.y, c.z), turn, one), half.set(COACH.wide + 0.08, 1.7, (i === 1 ? COACH.mid : COACH.end) + 0.3), middle.set(0, 1.75, 0));
     }
+    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) {
+      if (Number.isNaN(c.y) || Math.hypot(c.x - eye.x, c.z - eye.z) > 120) continue;
+      turn.setFromEuler(euler.set(c.pitch, -c.yaw, 0, 'YXZ'));
+      add(c, pose.compose(at.set(c.x, c.y, c.z), turn, one), half.set(TRAIN.wide + 0.1, 2.1, TRAIN.cars[i] / 2), middle.set(0, 2.15, 0));
+    }
     for (const w of this.people.walkers) {
       if (Math.hypot(w.x - eye.x, w.z - eye.z) > 40) continue;
       add(w, pose.compose(at.set(w.x, w.y, w.z), turn.setFromEuler(euler.set(0, -w.yaw, 0, 'YXZ')), one), half.set(0.4, 0.95, 0.5), middle.set(0, 1, 0));
@@ -183,6 +214,7 @@ export class Town {
   *noisy(): Iterable<Passer> {
     for (const d of this.traffic.drivers) yield { ...d, kind: d.bus ? 'bus' : 'car' };
     for (const t of this.trams.list) for (const i of [0, 2]) yield { ...t.coaches[i], id: -t.id * 3 - i, speed: t.speed, honk: !i && t.bell > 0, kind: 'tram' };
+    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) if (i !== 1 && !Number.isNaN(c.y)) yield { ...c, id: -1e6 - t.id * 4 - i, speed: t.speed, honk: !i && t.horn > 3, kind: 'train' };
   }
 
   private *solids() {
@@ -210,6 +242,8 @@ export class Town {
       if (Math.hypot(d.x - p.x, d.z - p.z) < 170) this.threats.push({ x: d.x, z: d.z, yaw: d.yaw, speed: d.speed, vx: Math.sin(d.yaw) * d.speed, vz: -Math.cos(d.yaw) * d.speed, half: d.half, wide: d.wide, player: false });
     for (const t of this.trams.list) for (const [i, c] of t.coaches.entries())
       if (Math.hypot(c.x - p.x, c.z - p.z) < 170) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: i === 1 ? COACH.mid : COACH.end, wide: COACH.wide, player: false, rail: true });
+    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries())
+      if (Math.hypot(c.x - p.x, c.z - p.z) < 250) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: TRAIN.cars[i] / 2, wide: TRAIN.wide, player: false, rail: true });
     this.people.stops = [...this.world.streets.stops(), ...this.halts];
     this.people.doors = this.doors();
     this.people.setPavements(this.world.pavements());

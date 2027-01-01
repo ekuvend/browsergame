@@ -11,7 +11,8 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Lane counts and turn lanes from OSM. Overpass and Geofabrik both reset the connection from the build machine
 - [ ] Cheaper ground shader: it is about 70 % of a medium frame in software. First measure on a real GPU
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
-- [ ] Signals: match real phases and the 111 junction approaches without room for a pole
+- [ ] Signals: match real phases. 12 junction approaches still have no room for a pole
+- [ ] Raised platforms at the halts; they are flat now. Freight trains
 - [ ] Aegna island, and the roads just outside the town border
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
@@ -29,12 +30,19 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] E36 gearbox and clutch feel
 - [ ] Firefox and Safari
 - [ ] Gamepad with a real controller. Only simulated input was tested
-- [ ] Bus sound and tram sound (motor whine, rumble, bell), heard by a person
+- [ ] Bus, tram and train sound, crossing bell, thud of falling snow, heard by a person
+- [ ] Snow falling from the car and from roofs: too much, too little, too often?
 - [ ] Traffic and people, played by a person: is it fair, is it too full
 - [ ] Sound of passing cars, heard by a person. Checked only that it runs
 
 ## Completed
 
+- [x] Trains on three lines, with level crossings (tests: no two trains touch, no car hit at any street crossing; pictures)
+- [x] Wires over the electric railway (picture)
+- [x] Snow on the car grows, blows off and falls off in plates (5 tests, pictures)
+- [x] Flakes melt on the windows into drops (4 tests, pictures)
+- [x] Snow slides off house roofs (2 tests, pictures)
+- [x] Lights of big junctions stand where drivers come in (111 approaches without one before, 12 now)
 - [x] People use a zebra when one is near, drivers stop for them (tests: 16 seeds, nobody hit)
 - [x] Nobody walks into the side of a moving car (same tests)
 - [x] Snow on the M3 is a body with a rounded rim on roof and boot, and melts from the warm bonnet (test, pictures)
@@ -101,7 +109,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [x] Car: suspension, tyres, automatic gearbox, handbrake, reverse
 - [x] Keyboard, chase camera (3 views), speedometer, street names
 - [x] Collisions with buildings, walls, fences, trees, lamps
-- [x] Respawn at the last good place; seven start places
+- [x] Respawn at the last good place; start places
 - [x] Automatic check of 331 km of streets
 
 ## Known Issues
@@ -113,24 +121,24 @@ A task moves to Completed only after a test or a look at the running game.
 - Where no zebra is near, people still cross anywhere up to 19 m wide
 - Dust over a wet road showed faint stripes before the reflections were rewritten; not checked again
 - The seat view uses our own cabin, not the one of the downloaded M3
-- Snow on the glass is drawn only from the seat
 - Which car stands where, shelters, benches, chimneys, balconies and masts are placed by rule, not surveyed
 - Ground is drawn on a 4 m grid. Walls of 2.4 m and more stand upright; lower ones are snow slopes. All have the same stone
 - Two thirds of road widths are class defaults
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
 - 21 wall corners still have ground above the stated level (worst 4 m)
 - Signal places follow map nodes and the kerb. Pole types and phases are rules, not surveyed
-- 2 rough steps left, both on Rohu. The check also names one on the Paldiski mnt bridge: its ray slips through a seam, the deck is whole (`ROAD_REPORT=out npx vitest run tests/town`)
+- 2 rough steps left, both on Rohu. The check also names a third, false one on the Paldiski mnt bridge: its ray slips through a seam, the deck is whole (`ROAD_REPORT=out npx vitest run tests/town`)
 - Tunnels are open cuts
 - Stairs of footbridges are placed by rule
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
 - Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
-- Trams wander over the network; they do not follow real lines. Sidings and depots are left out
+- Trams wander over the network; they do not follow real line numbers. Now and then one waits up to 50 s where cars block a bend. Sidings and depots are left out
 - Cars may brush a corner in tight junctions: 2 of 30 simulated runs of 5 minutes, one or two moments each. It was 6 of 18 before
 - Some long walls (Harju hill, Toompea) still have short gaps, filled with snow
 - Stairwells and cellar pits are covered with snow instead of open
 - Turn arrows are known for 867 places only; elsewhere the lane rule is right lane right, left lane left
-- Trains do not run; railway crossings are only drawn
+- Trains run by our timetable, not the real one; the trains are of no maker and our own size. Nobody gets in or out
+- Which crossings have arms in real life is not in the map: here all streets do, service roads have lights only
 
 ## Research
 

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { BUS_PAINTS, fleetMaterial, PAINTS, TRAM_PAINTS, type FleetCar } from '../assets/fleet';
+import { BUS_PAINTS, fleetMaterial, PAINTS, TRAIN_PAINTS, TRAM_PAINTS, type FleetCar } from '../assets/fleet';
 import { Crowd } from '../render/Crowd';
 import type { Sight } from '../render/Sight';
 import type { NightLights } from '../render/NightLights';
 import { flashOn, signalOf } from './blinkers';
 import type { Driver, Traffic } from './Traffic';
 import { bodyOf, type TrafficBodies } from './TrafficBodies';
+import type { Trains } from './Trains';
 import type { Trams } from './Trams';
 
 const NEAR = 16, FAR = 40, LAMPS = 64;
@@ -18,6 +19,7 @@ export class TrafficView {
   private sets: { near: Crowd; cast: Crowd; far: Crowd; car: FleetCar }[];
   /** Front, middle and rear of a tram among the sets. */
   private coaches: number[];
+  private carriages: number[];
   private lamps = 0;
   private cars = 0;
   private time = 0;
@@ -35,7 +37,7 @@ export class TrafficView {
   private shift = new THREE.Matrix4();
   private one = new THREE.Vector3(1, 1, 1);
 
-  constructor(private traffic: Traffic, private trams: Trams, private bodies: TrafficBodies, fleet: FleetCar[], lights: NightLights, scene: THREE.Scene) {
+  constructor(private traffic: Traffic, private trams: Trams, private trains: Trains, private bodies: TrafficBodies, fleet: FleetCar[], lights: NightLights, scene: THREE.Scene) {
     const material = fleetMaterial(lights);
     const batch = (g: THREE.BufferGeometry, { x, y, z }: FleetCar['half'], size: number, casts?: 'sharp'): Crowd => {
       const own = g.clone(), dress = new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3);
@@ -53,6 +55,8 @@ export class TrafficView {
     });
 
     this.coaches = ['tramfront', 'trammid', 'tramrear'].map((n) => fleet.findIndex((c) => c.name === n));
+
+    this.carriages = ['trainfront', 'trainmid', 'trainmid', 'trainrear'].map((n) => fleet.findIndex((c) => c.name === n));
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.glarePos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -121,6 +125,13 @@ export class TrafficView {
       this.q.setFromEuler(this.e.set(c.pitch, -c.yaw, 0, 'YXZ'));
       this.m.compose(this.p.set(c.x, c.y + 0.02, c.z), this.q, this.one);
       this.lay(set, Math.hypot(c.x - eye.x, c.z - eye.z), TRAM_PAINTS[Math.floor(t.dice * TRAM_PAINTS.length)], 0.5, t.accel < -0.5 || t.speed < 0.2 ? 2 : 1, i === 0 ? [1] : i === 2 ? [-1] : []);
+    }
+    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) {
+      const set = this.sets[this.carriages[i]];
+      if (!set || Number.isNaN(c.y)) continue;
+      this.q.setFromEuler(this.e.set(c.pitch, -c.yaw, 0, 'YXZ'));
+      this.m.compose(this.p.set(c.x, c.y + 0.02, c.z), this.q, this.one);
+      this.lay(set, Math.hypot(c.x - eye.x, c.z - eye.z), TRAIN_PAINTS[0], 0.6, 1, i === 0 ? [1] : i === t.coaches.length - 1 ? [-1] : []);
     }
     const g = this.glare.geometry;
     g.setDrawRange(0, this.lamps);

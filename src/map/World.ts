@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadFleet, type FleetCar } from '../assets/fleet';
-import { createPropAssets } from '../assets/props';
+import { createPropAssets, type PropAsset } from '../assets/props';
 import type { Quality } from '../config/quality';
 import { SURFACES, type Surface } from '../config/surfaces';
 import type { System } from '../engine/Loop';
@@ -366,6 +366,11 @@ export class World implements System, SnowGround {
         yield { ax: e[i] + ox, az: e[i + 1] + oz, bx: e[i + 2] + ox, bz: e[i + 3] + oz, y: e[i + 4], nx: e[i + 5], nz: e[i + 6], steep: e[i + 7] };
       }
     }
+  }
+
+  /** Shared model of a prop. */
+  prop(kind: string): PropAsset {
+    return this.shared.props[kind];
   }
 
   /** Parked cars that slide after a hit. */

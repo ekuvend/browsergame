@@ -79,6 +79,12 @@ def _default_width(cls, sub, oneway, flags):
     return w
 
 
+def laid(r):
+    """Is there a track on the ground? Rail Baltica is a building site, without rails for now."""
+    gone = ("is_tunnel", "is_abandoned", "is_under_construction")
+    return not any(_has(r.rail_flags, f, 0.5) for f in gone) and not (r.class_ == "unknown" and "Baltica" in (name_of(r.names) or ""))
+
+
 def load_ways(seg):
     """Split source segments into constant-level drivable and rail ways."""
     ways, paths = [], []
@@ -87,8 +93,7 @@ def load_ways(seg):
             continue
         if r.subtype == "rail":
             if r.class_ in ("standard_gauge", "unknown"):
-                if _has(r.rail_flags, "is_tunnel", 0.5) or _has(r.rail_flags, "is_abandoned", 0.5) \
-                        or _has(r.rail_flags, "is_disused", 0.5):
+                if not laid(r) or _has(r.rail_flags, "is_disused", 0.5):
                     continue
                 br = _breaks(r.rail_flags)
                 for a, b in zip(br, br[1:]):
