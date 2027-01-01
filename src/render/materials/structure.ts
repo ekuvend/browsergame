@@ -240,6 +240,25 @@ const FACADE = /* glsl */ `
     vec4 t = texture2D(uNoise, vPlan / 7.0);
     col *= 0.93 + 0.10 * t.r + 0.04 * t.a;
   }
+  if (${is('trod')}) {
+    // Platforms: snow walked flat with grit in it; stone and paint at the edge, swept but never clean.
+    vec4 t = texture2D(uNoise, vPlan / 6.1), g = texture2D(uNoise, vPlan / 1.3);
+    float packed = smoothstep(0.34, 0.66, t.r * 0.55 + g.g * 0.45), left = smoothstep(0.50, 0.68, t.g * 0.5 + g.r * 0.5);
+    vec3 flat_ = mix(vec3(0.80, 0.83, 0.87), vec3(0.60, 0.605, 0.615), packed * 0.75) * (0.92 + 0.16 * g.r);
+    // Soles, each its own way, pressed over one another.
+    float sole = 0.0;
+    for (int k = 0; k < 2; k++) {
+      vec2 at = vPlan / 0.46 + float(k) * vec2(0.37, 0.71), cell = floor(at);
+      vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9))) + float(k) * 17.0) * 43758.5);
+      vec2 d = (at - cell - 0.5 - (h.xy - 0.5) * 0.45) * 0.46;
+      float a = h.z * 6.283, s = sin(a), c = cos(a);
+      d = vec2(d.x * c + d.y * s, d.y * c - d.x * s);
+      float heel = length((d + vec2(0.085, 0.0)) / vec2(0.042, 0.036)), ball = length((d - vec2(0.035, 0.0)) / vec2(0.078, 0.046));
+      sole = max(sole, (1.0 - smoothstep(0.75, 1.25, min(heel, ball))) * step(0.42, fract(h.x * 7.3)) * (0.4 + 0.6 * h.y));
+    }
+    flat_ *= 1.0 - 0.17 * crisp * sole;
+    col = vTint.b > 0.85 ? flat_ : mix(col * (0.80 + 0.3 * g.b), flat_, left * 0.85);
+  }
   if (${is('roof')}) {
     // u along the eaves, v down the slope, len = how flat, high = tiles or sheet metal.
     vec4 t = texture2D(uNoise, vPlan / 7.0), w = texture2D(uNoise, vec2(u / 3.1, v / 13.0)), g = texture2D(uNoise, vec2(u, v) / 1.3);

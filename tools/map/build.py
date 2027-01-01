@@ -12,7 +12,7 @@ import shapely
 from twb import buildings as bl
 from twb import foot as ft
 from twb import looks as lk
-from twb import cliffs, overview, trains, trams
+from twb import cliffs, overview, platforms, trains, trams
 from twb import lod2
 from twb import props as pr
 from twb import roads as rd
@@ -138,6 +138,8 @@ def main(name):
                           ways, signals.poles)
     barriers = pr.load_barriers(data["infrastructure"], road,
                                 rd.deck_bands(decks, terrain.sample, 3.0), paths)
+    plats = platforms.Platforms(data["infrastructure"], data["segment"], ways, terrain.sample, near, log)
+    props = plats.settle(props, {pr.PROPS.index("tree"), pr.PROPS.index("conifer")})
     log(f"props {len(props)}, barriers {len(barriers)}")
 
     layers = {"road": road, "pave": pave, "walk": walk,
@@ -147,7 +149,7 @@ def main(name):
     seg = seg[(seg.subtype == "rail") & seg.class_.isin(("standard_gauge", "tram", "unknown", "narrow_gauge"))]
     seg = seg[[rd.laid(r) for r in seg.itertuples()]]
     rails, rail_kind = seg.geom.values, (seg.class_ == "tram").values.astype(int)
-    wired = trains.write(OUT / "trains.json", data["segment"], data["infrastructure"], ways, decks, near, log)
+    wired = trains.write(OUT / "trains.json", data["segment"], data["infrastructure"], ways, decks, near, log, plats)
     rail_tree = shapely.STRtree(rails)
 
     # Things that belong to exactly one chunk go by centre.
@@ -177,6 +179,14 @@ def main(name):
         bin_a.setdefault(at(a[0], a[1]), []).append(a)
     bar_lines = np.array([shapely.linestrings(c) for _, c in barriers])
     bar_tree = shapely.STRtree(bar_lines)
+
+    bin_t, bin_w, bin_f = {}, {}, {}
+    for q in plats.tops:
+        bin_t.setdefault(at(*q[:, :2].mean(0)), []).append(q)
+    for w in plats.walls:
+        bin_w.setdefault(at((w[0] + w[2]) / 2, (w[1] + w[3]) / 2), []).append(w)
+    for f in plats.posts:
+        bin_f.setdefault(at(f[0], f[1]), []).append(f)
 
     out = OUT / "chunks"
     out.mkdir(parents=True, exist_ok=True)
@@ -239,10 +249,26 @@ def main(name):
 
         ps = np.array(bin_p.get((cx, cz), [])).reshape(-1, 5)
         S["prop_xy"] = pack_xy(ps[:, :2], cx, cz, CHUNK)
-        S["prop_z"] = zq(terrain.sample(ps[:, 0], ps[:, 1]))
+        S["prop_z"] = zq(plats.lift(ps[:, 0], ps[:, 1], terrain.sample(ps[:, 0], ps[:, 1])))
         S["prop_kind"] = ps[:, 2].astype("u1")
         S["prop_scale"] = np.rint(ps[:, 3] * 100).astype("u1")
         S["prop_yaw"] = np.rint(ps[:, 4] / (2 * np.pi) * 256).astype(int).astype("u1")
+
+        if (cx, cz) in bin_t:
+            q = np.array(bin_t[cx, cz])
+            S["plat_xy"], S["plat_z"] = pack_xy(q[:, :, :2], cx, cz, CHUNK), zq(q[:, :, 2]).ravel()
+        if (cx, cz) in bin_w:
+            w = np.array(bin_w[cx, cz])
+            S["rim_xy"], S["rim_z"] = pack_xy(w[:, :4], cx, cz, CHUNK), zq(w[:, 4:8]).ravel()
+            S["rim_on"] = w[:, 8].astype("u1")    # 1 = a track beside it
+        if (cx, cz) in bin_f:
+            w = np.array(bin_f[cx, cz])
+            S["post_xy"], S["post_z"], S["post_kind"] = pack_xy(w[:, :2], cx, cz, CHUNK), zq(w[:, 2]), w[:, 3].astype("u1")
+            S["post_yaw"] = np.rint(w[:, 4] / (2 * np.pi) * 256).astype(int).astype("u1")
+        walks = [shapely.get_coordinates(g) for l in plats.walks for g in shapely.get_parts(shapely.linestrings(l).intersection(box))
+                 if g.geom_type == "LineString" and g.length > 6]
+        if walks:
+            S["stroll_xy"], S["stroll_n"] = pack_rings(walks, cx, cz, CHUNK)
 
         lines, kinds, zs = [], [], []
         for i in bar_tree.query(box, predicate="intersects"):
@@ -329,6 +355,7 @@ def main(name):
         "roadClasses": rd.CLASSES, "buildingKinds": bl.KINDS, "roofShapes": bl.ROOFS, "wallKinds": lk.MATERIALS, "roofing": lk.ROOFING,
         "propKinds": pr.PROPS,
         "markKinds": KINDS, "arrowShapes": arrow_table(),
+        "platformPosts": platforms.POSTS,
         "barrierKinds": [[k, *pr.BARRIERS[k]] for k in pr.BARRIER_KINDS],
         "sources": {"overture": OVERTURE_RELEASE, "elevation": region.elevation, "lod2": region.lod2},
         "attribution": ["© OpenStreetMap contributors, Overture Maps Foundation (ODbL)", CREDIT[region.elevation]],

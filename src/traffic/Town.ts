@@ -19,7 +19,8 @@ import { bodyOf, TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
 import { GateView } from './GateView';
 import { RailBodies } from './RailBodies';
-import { TRAIN, Trains, type Train, type TrainFile } from './Trains';
+import { StationSigns } from './StationSigns';
+import { platformStops, TRAIN, TRAIN_DOORS, Trains, WAGONS, type Train, type TrainFile } from './Trains';
 import { COACH, readTrams, tramStops, Trams, type Tram, type TramFile } from './Trams';
 
 /** Figure pack the player may put next to the car model. */
@@ -37,7 +38,7 @@ export class Town {
   readonly trains: Trains;
   private gates: GateView;
   private coaches: RailBodies<Tram>;
-  private carriages: RailBodies<Train>;
+  private carriages: RailBodies<Train>[];
   private chime = 0;
   /** A level crossing rings: loudness and place. An arm broke. */
   onRing: (x: number, y: number, z: number) => void = () => {};
@@ -66,6 +67,9 @@ export class Town {
   private strollers: Hazard[] = [];
   /** Tram stops: a point on the rails beside the platform. */
   private halts: { x: number; z: number; reach: number }[] = [];
+  /** The same along the platforms of the railway. */
+  private platforms: { x: number; z: number; reach: number }[] = [];
+  private boards: StationSigns;
   private wait = 0;
 
   constructor(private world: World, private physics: RAPIER.World, scene: THREE.Scene, private camera: THREE.Camera, private vehicle: Vehicle, life: { cars: number; people: number; trams: number }, baseUrl: string, onHit: (w: Walker, speed: number) => void) {
@@ -79,12 +83,16 @@ export class Town {
     this.trams = new Trams([], { count: 0, seen: this.seen, lamps: () => world.streets.lamps(), height: (x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN) });
     this.coaches = new RailBodies(physics, this.trams, 2, [COACH.end, COACH.mid, COACH.end].map((h) => h + COACH.gap / 2), COACH.wide, 1.6, 900);
     this.trains = new Trains((x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN));
-    this.carriages = new RailBodies(physics, this.trains, 2, TRAIN.cars.map((l) => l / 2), TRAIN.wide, TRAIN.high / 2, 1000);
+    const { trains } = this, only = (freight: boolean) => ({ get list() { return trains.list.filter((t) => t.freight === freight); } });
+    this.carriages = [new RailBodies(physics, only(false), 2, TRAIN.cars.map((l) => l / 2), TRAIN.wide, TRAIN.high / 2, 1000), new RailBodies(physics, only(true), 1, WAGONS.map((l) => l / 2), TRAIN.wide, TRAIN.high / 2, 1000)];
     this.gates = new GateView(this.trains, world.prop('gate_post'), world.prop('gate_arm'), scene, (x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN));
     this.traffic.gates = this.trains.crossings;
+    this.boards = new StationSigns(scene, world.night);
     fetch(`${baseUrl}world/trains.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((f: TrainFile) => {
       this.trains.lay(f);
       this.gates.lay();
+      this.boards.lay(f.signs ?? []);
+      this.platforms = platformStops(f.signs ?? []);
     }, (e) => console.warn('No trains', e));
     this.cars = new TrafficView(this.traffic, this.trams, this.trains, this.bodies, world.fleet, world.night, scene);
     this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, road: world.isRoad, onHit,
@@ -107,14 +115,18 @@ export class Town {
 
   /** Where a foot comes down: pavement and snow included. */
   private ground = (x: number, z: number): number => {
+    const top = this.world.platform(x, z);
+    if (top > -Infinity) return top + 0.02;
     const y = this.world.height(x, z), s = this.world.shapeAt(x, y, z, this.shape);
     const full = s.bank + s.loose;
     return y + s.hard - s.loose + Math.max(0, full + this.world.snow.change(x, z)) * 0.72;
   };
 
+  private floor = (x: number, z: number): number => Math.max(this.world.height(x, z), this.world.platform(x, z));
+
   /** No wall, fence or steep bank between two points. */
   private clear = (ax: number, az: number, bx: number, bz: number): boolean => {
-    const ay = this.world.height(ax, az) + 0.8, by = this.world.height(bx, bz) + 0.8, d = Math.hypot(bx - ax, by - ay, bz - az);
+    const ay = this.floor(ax, az) + 0.8, by = this.floor(bx, bz) + 0.8, d = Math.hypot(bx - ax, by - ay, bz - az);
     if (d < 1e-3) return true;
     this.ray.origin = { x: ax, y: ay, z: az };
     this.ray.dir = { x: (bx - ax) / d, y: (by - ay) / d, z: (bz - az) / d };
@@ -150,7 +162,7 @@ export class Town {
     if (fresh) this.fresh = false;
     this.bodies.beforeStep(dt);
     this.coaches.beforeStep(x, z);
-    this.carriages.beforeStep(x, z);
+    for (const c of this.carriages) c.beforeStep(x, z);
   }
 
   afterStep(): void {
@@ -176,6 +188,7 @@ export class Town {
     }
     this.bodies.assign(p.x, p.z);
     this.cars.update(dt, this.camera.position, night);
+    this.boards.update(this.camera.position);
     if (dt > 0) this.prints.update(Math.min(dt, 0.05), p.x, p.z, this.traffic.drivers, this.people.walkers, this.solids());
   }
 
@@ -202,7 +215,7 @@ export class Town {
     for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) {
       if (Number.isNaN(c.y) || Math.hypot(c.x - eye.x, c.z - eye.z) > 120) continue;
       turn.setFromEuler(euler.set(c.pitch, -c.yaw, 0, 'YXZ'));
-      add(c, pose.compose(at.set(c.x, c.y, c.z), turn, one), half.set(TRAIN.wide + 0.1, 2.1, TRAIN.cars[i] / 2), middle.set(0, 2.15, 0));
+      add(c, pose.compose(at.set(c.x, c.y, c.z), turn, one), half.set(TRAIN.wide + 0.1, 2.1, t.cars[i] / 2), middle.set(0, 2.15, 0));
     }
     for (const w of this.people.walkers) {
       if (Math.hypot(w.x - eye.x, w.z - eye.z) > 40) continue;
@@ -214,7 +227,7 @@ export class Town {
   *noisy(): Iterable<Passer> {
     for (const d of this.traffic.drivers) yield { ...d, kind: d.bus ? 'bus' : 'car' };
     for (const t of this.trams.list) for (const i of [0, 2]) yield { ...t.coaches[i], id: -t.id * 3 - i, speed: t.speed, honk: !i && t.bell > 0, kind: 'tram' };
-    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) if (i !== 1 && !Number.isNaN(c.y)) yield { ...c, id: -1e6 - t.id * 4 - i, speed: t.speed, honk: !i && t.horn > 3, kind: 'train' };
+    for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) if ((t.freight ? i % 4 === 0 : i !== 1) && !Number.isNaN(c.y)) yield { ...c, id: -1e6 - t.id * 20 - i, speed: t.speed, honk: !i && t.horn > 3, kind: t.freight && !i ? 'diesel' : 'train' };
   }
 
   private *solids() {
@@ -230,6 +243,14 @@ export class Town {
     };
     for (const d of this.traffic.drivers) if (d.bus && d.dwell > 2 && d.speed < 0.05) add(`b${d.id}`, d, d.wide, BUS_DOORS, d.dwell);
     for (const t of this.trams.list) if (t.dwell > 2 && t.speed < 0.05) for (const [i, c] of t.coaches.entries()) add(`t${t.id}.${i}`, c, COACH.wide, TRAM_DOORS[i], t.dwell);
+    // Trains open toward the platform.
+    for (const t of this.trains.list) if (t.dwell > 2 && t.speed < 0.05) for (const [i, c] of t.coaches.entries()) {
+      const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+      for (const [k, a] of TRAIN_DOORS[i].entries()) for (const side of [1, -1]) {
+        const x = c.x + fx * a - fz * side * (TRAIN.wide + 0.45), z = c.z + fz * a + fx * side * (TRAIN.wide + 0.45);
+        if (this.world.platform(x, z) > -Infinity) out.push({ id: `r${t.id}.${i}.${k}.${side}`, x, z, left: t.dwell - 2 });
+      }
+    }
     return out;
   }
 
@@ -243,8 +264,8 @@ export class Town {
     for (const t of this.trams.list) for (const [i, c] of t.coaches.entries())
       if (Math.hypot(c.x - p.x, c.z - p.z) < 170) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: i === 1 ? COACH.mid : COACH.end, wide: COACH.wide, player: false, rail: true });
     for (const t of this.trains.list) for (const [i, c] of t.coaches.entries())
-      if (Math.hypot(c.x - p.x, c.z - p.z) < 250) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: TRAIN.cars[i] / 2, wide: TRAIN.wide, player: false, rail: true });
-    this.people.stops = [...this.world.streets.stops(), ...this.halts];
+      if (Math.hypot(c.x - p.x, c.z - p.z) < 250) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: t.cars[i] / 2, wide: TRAIN.wide, player: false, rail: true });
+    this.people.stops = [...this.world.streets.stops(), ...this.halts, ...this.platforms];
     this.people.doors = this.doors();
     this.people.setPavements(this.world.pavements());
     this.horn = Math.max(0, this.horn - dt);

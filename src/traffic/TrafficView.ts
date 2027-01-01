@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUS_PAINTS, fleetMaterial, PAINTS, TRAIN_PAINTS, TRAM_PAINTS, type FleetCar } from '../assets/fleet';
+import { BUS_PAINTS, fleetMaterial, PAINTS, TRAIN_PAINTS, TRAM_PAINTS, WAGON_PAINTS, type FleetCar } from '../assets/fleet';
 import { Crowd } from '../render/Crowd';
 import type { Sight } from '../render/Sight';
 import type { NightLights } from '../render/NightLights';
@@ -19,7 +19,7 @@ export class TrafficView {
   private sets: { near: Crowd; cast: Crowd; far: Crowd; car: FleetCar }[];
   /** Front, middle and rear of a tram among the sets. */
   private coaches: number[];
-  private carriages: number[];
+  private byName: Map<string, number>;
   private lamps = 0;
   private cars = 0;
   private time = 0;
@@ -56,7 +56,7 @@ export class TrafficView {
 
     this.coaches = ['tramfront', 'trammid', 'tramrear'].map((n) => fleet.findIndex((c) => c.name === n));
 
-    this.carriages = ['trainfront', 'trainmid', 'trainmid', 'trainrear'].map((n) => fleet.findIndex((c) => c.name === n));
+    this.byName = new Map(fleet.map((c, i) => [c.name, i]));
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.glarePos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -127,11 +127,11 @@ export class TrafficView {
       this.lay(set, Math.hypot(c.x - eye.x, c.z - eye.z), TRAM_PAINTS[Math.floor(t.dice * TRAM_PAINTS.length)], 0.5, t.accel < -0.5 || t.speed < 0.2 ? 2 : 1, i === 0 ? [1] : i === 2 ? [-1] : []);
     }
     for (const t of this.trains.list) for (const [i, c] of t.coaches.entries()) {
-      const set = this.sets[this.carriages[i]];
+      const set = this.sets[this.byName.get(t.looks[i]) ?? -1];
       if (!set || Number.isNaN(c.y)) continue;
       this.q.setFromEuler(this.e.set(c.pitch, -c.yaw, 0, 'YXZ'));
       this.m.compose(this.p.set(c.x, c.y + 0.02, c.z), this.q, this.one);
-      this.lay(set, Math.hypot(c.x - eye.x, c.z - eye.z), TRAIN_PAINTS[0], 0.6, 1, i === 0 ? [1] : i === t.coaches.length - 1 ? [-1] : []);
+      this.lay(set, Math.hypot(c.x - eye.x, c.z - eye.z), t.freight ? WAGON_PAINTS[t.looks[i]][(i * i * 7 + i * 3 + Math.abs(t.id)) % WAGON_PAINTS[t.looks[i]].length] : TRAIN_PAINTS[0], t.freight && i ? 1 : 0.6, 1, i === 0 ? [1] : i === t.coaches.length - 1 ? [-1] : [], 0, t.freight ? 1 : 0);
     }
     const g = this.glare.geometry;
     g.setDrawRange(0, this.lamps);
@@ -143,13 +143,13 @@ export class TrafficView {
   }
 
   /** One body at the pose in `m`, with its lamps. `ends`: 1 = head lamps in front, -1 = tail lamps behind; `turn` as in signalOf. */
-  private lay(set: TrafficView['sets'][number], away: number, paint: THREE.Color, dirt: number, lit: number, ends: number[], turn = 0): void {
+  private lay(set: TrafficView['sets'][number], away: number, paint: THREE.Color, dirt: number, lit: number, ends: number[], turn = 0, snow = 0): void {
     const { x, y, z } = set.car.half, b = away < 42 + z * 1.5 && !set.near.full ? set.near : set.far;
     if (b.full) return;
     const copy = b.add(this.m);
     if (b === set.near) set.cast.add(this.m);
     b.set(1, copy, paint.r, paint.g, paint.b);
-    b.set(2, copy, 0, dirt, lit);
+    b.set(2, copy, snow, dirt, lit);
     if ((!lit && !turn) || this.cars >= LAMPS) return;
     const fx = -this.m.elements[8], fz = -this.m.elements[10], low = Math.min(y, 1.2);
     if (lit) for (const end of ends) for (const sx of [-1, 1]) {

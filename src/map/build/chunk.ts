@@ -11,6 +11,7 @@ import { addFurniture } from './furniture';
 import { buildLanes, type LaneData } from './lanes';
 import { addTramWires } from './overhead';
 import { parkCars } from './parked';
+import { addPlatforms, addTops, blockPlatforms, platformPosts, type PlatformData } from './platforms';
 import { Room } from './room';
 import { buildRelief } from './relief';
 import { addBarriers, addDecks, addPiers } from './structures';
@@ -46,6 +47,8 @@ export interface BuiltChunk {
   eaves: Float32Array<ArrayBuffer>;
   /** Parked cars, see parked.ts. */
   cars: Float32Array<ArrayBuffer>;
+  /** Raised ground beside the railway, see platforms.ts. */
+  platforms: PlatformData;
   /** Where cars drive and people walk, see lanes.ts. */
   lanes: LaneData;
   /** Centre lines for street names. */
@@ -96,11 +99,16 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   addDecks(raw, m, solid, fence, col);
   const ledges = buildLedges(raw, m, heights, solid, col);
   addPiers(raw, m, ledges.ground, solid, col);
+  const platforms = addPlatforms(raw, m, solid, col);
   const { mask, fields } = buildMask(raw, m, maskSize);
   const relief = buildRelief(raw, m, maskSize, fields);
   const walls = col.build().vertices, room = new Room(m, { mask, relief: relief.data, size: maskSize, heights, walls, props: buildProps(raw, m, []).props });
   addCaps(ledges, col);
-  const placed = [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)];
+  addTops(platforms, col);
+  const posts = platformPosts(raw, m);
+  for (const p of posts) room.block(p[1], p[3]);
+  blockPlatforms(platforms, room);
+  const placed = [...posts, ...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)];
   const cars = parkCars(raw, m, room);
   const plants = buildProps(raw, m, [...placed, ...addShrubs(raw, m, room, raw.cx, raw.cz)]);
   const houses = solid.build(), fences = fence.build();
@@ -109,7 +117,7 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
     smoke: new Float32Array(solid.smoke), eaves: findEaves(houses), solid: houses, fence: fences, collider: col.build(), ledges,
-    ...plants, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
+    ...plants, platforms, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars, platforms.strolls),
   };
 }
 
@@ -117,7 +125,7 @@ export function transferables(c: BuiltChunk): ArrayBuffer[] {
   const mesh = (d: MeshData) => [d.position.buffer, d.normal.buffer, d.tint.buffer, d.wall.buffer, d.foot.buffer, d.index.buffer];
   // Without walls the two grids are one and the same.
   const ground = c.ledges.ground === c.heights ? [] : [c.ledges.ground.buffer];
-  return [...ground, c.ledges.cap.buffer, c.ledges.normal.buffer, c.ledges.walls.buffer, c.cells.solid.buffer, c.cells.fence.buffer, c.tops.buffer, c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
+  return [...ground, c.ledges.cap.buffer, c.ledges.normal.buffer, c.ledges.walls.buffer, c.platforms.tops.buffer, c.cells.solid.buffer, c.cells.fence.buffer, c.tops.buffer, c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
     c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.eaves.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
     c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer, c.lanes.arrows.buffer, c.lanes.zebras.buffer];

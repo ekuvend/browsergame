@@ -1,5 +1,5 @@
-"""Passenger trains: three lines from the Baltic station to the town border and back, on the real
-tracks and with the real halts, with a timetable in which no two trains meet on one track.
+"""Trains: three passenger lines from the Baltic station to the town border and back, and freight
+round the town, on the real tracks and with the real halts, with a timetable in which no two trains meet on one track.
 
 The map has the tracks, switches, halts and platforms. Which platform a line uses, speeds and
 times are ours. `src/traffic/Trains.ts` only looks up where a train is at a given second.
@@ -22,6 +22,11 @@ WIRED = ("Pääsküla", "Ülemiste")       # electric lines; the one to Liiva is
 EVERY = {"Pääsküla": 600, "Ülemiste": 600, "Liiva": 1800}
 TERMINUS = "Tallinn"
 LENGTH, WIDE = 74.0, 1.6    # length and half width, as in src/traffic/Trains.ts
+# Freight from the line of Liiva to the track that leaves for the port of Muuga, and back.
+MUUGA = (10284, 1332)
+WAGONS = [15.0] + [13.0] * 16      # a diesel and its wagons, as in src/traffic/Trains.ts
+HEAVY = {"fast": 13.0, "pull": 0.12, "brake": 0.22}
+ASIDE = 1500.0      # so much longer a way is worth a platform, m
 SHARP = np.radians(25)
 FAST, SLOW = 24.0, 11.0     # m/s on the line and among the switches of the station
 PULL, BRAKE, SIDE = 0.75, 0.65, 0.65
@@ -39,7 +44,7 @@ def usable(r):
 class Net:
     """Tracks cut at the switches. State 2i runs along edge i, 2i + 1 against it."""
 
-    def __init__(self, seg):
+    def __init__(self, seg, plats=()):
         self.c, self.bridge = [], []
         for r in seg.itertuples():
             if not usable(r) or r.geom.geom_type != "LineString":
@@ -56,6 +61,12 @@ class Net:
         for s in range(2 * len(self.c)):
             self.starts.setdefault(self.key(self.way(s)[0]), []).append(s)
         self.cost = np.array([self._cost(s) for s in range(2 * len(self.c))])
+        if len(plats):
+            # Past a halt on the track that has the platform.
+            stand = shapely.STRtree(plats)
+            for i, line in enumerate(self.line):
+                if len(stand.query(line, predicate="dwithin", distance=12)) and not len(stand.query(line, predicate="dwithin", distance=4.6)):
+                    self.cost[2 * i:2 * i + 2] += ASIDE
 
     @staticmethod
     def key(p):
@@ -107,23 +118,23 @@ class Net:
         return np.inf, []
 
 
-def _speeds(xy, s, stops, home):
+def _speeds(xy, s, stops, home, long=LENGTH, fast=FAST, pull=PULL, brake=BRAKE):
     """Highest speed every metre: bends, switches, halts, then what the motors and brakes can do."""
     m = np.arange(0, s[-1], 1.0)
     at = lambda d: np.column_stack([np.interp(d, s, xy[:, k]) for k in (0, 1)])
     a, b, c = at(np.clip(m - 15, 0, s[-1])), at(m), at(np.clip(m + 15, 0, s[-1]))
     u, v = b - a, c - b
     bend = np.abs(np.arctan2(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0], (u * v).sum(1))) / 15
-    top = np.minimum(FAST, np.sqrt(SIDE / np.maximum(bend, 1e-5)))
+    top = np.minimum(fast, np.sqrt(SIDE / np.maximum(bend, 1e-5)))
     top = np.where(np.abs(m - home) < 750, np.minimum(top, SLOW), np.maximum(top, 7))
     # The whole train, not only its nose, leaves the slow part first.
-    top = np.array([top[max(0, i - int(LENGTH)):i + 1].min() for i in range(len(m))])
+    top = np.array([top[max(0, i - int(long)):i + 1].min() for i in range(len(m))])
     for d in stops:
         top[min(len(m) - 1, int(round(d)))] = 0.0
     for i in range(1, len(m)):
-        top[i] = min(top[i], np.sqrt(top[i - 1] ** 2 + 2 * PULL))
+        top[i] = min(top[i], np.sqrt(top[i - 1] ** 2 + 2 * pull))
     for i in range(len(m) - 2, -1, -1):
-        top[i] = min(top[i], np.sqrt(top[i + 1] ** 2 + 2 * BRAKE))
+        top[i] = min(top[i], np.sqrt(top[i + 1] ** 2 + 2 * brake))
     return m, top
 
 
@@ -148,6 +159,25 @@ def _table(xy, s, halts, home, out, wait):
     return np.append(np.interp(np.arange(0, np.floor(t[-1]) + 1), t2, d2), [] if out else [hi])
 
 
+def _through(xy, s):
+    """Distance of the nose at every second for a train that only passes."""
+    long = sum(WAGONS)
+    m, v = _speeds(xy, s, [], -1e9, long, **HEAVY)
+    t = np.concatenate([[0], np.cumsum(2.0 / (v[:-1] + v[1:]))])
+    on = m >= long
+    return np.interp(np.arange(0, np.floor(t[-1] - t[on][0])) + t[on][0], t, m)
+
+
+def _between(run, placed, every):
+    """First start at which a train meets none of those already in the timetable, or None."""
+    bad = np.zeros(every, bool)
+    for r, start, other in placed:
+        period = int(np.gcd(every, other))
+        bad |= _meet(r, run, period)[(np.arange(every) - start) % period]
+    free = np.flatnonzero(~bad)
+    return int(free[0]) if len(free) else None
+
+
 def _meet(a, b, period):
     """Seconds after which b may not start when a starts at 0."""
     pa, pb = (np.column_stack([np.interp(np.arange(0, r["s"][-1], STEP), r["s"], r["xy"][:, k]) for k in (0, 1)]) for r in (a, b))
@@ -155,8 +185,8 @@ def _meet(a, b, period):
     when = lambda r, d: np.interp(d, *_rising(r["d"]), left=0, right=len(r["d"]) - 1)
     leave = lambda r, d: np.interp(d, *_rising(r["d"], True), left=0, right=len(r["d"]) - 1)
     bad = np.zeros(period, bool)
-    lo = when(a, i * STEP - CLEAR) - leave(b, j * STEP + LENGTH + CLEAR)
-    hi = leave(a, i * STEP + LENGTH + CLEAR) - when(b, j * STEP - CLEAR)
+    lo = when(a, i * STEP - CLEAR) - leave(b, j * STEP + b.get("long", LENGTH) + CLEAR)
+    hi = leave(a, i * STEP + a.get("long", LENGTH) + CLEAR) - when(b, j * STEP - CLEAR)
     for x, y in set(zip(np.floor(lo).astype(int) + 1, np.ceil(hi).astype(int) - 1)):
         if y - x >= period:
             bad[:] = True
@@ -238,7 +268,11 @@ def crossings(routes, ways, rails):
                 cos = min(0.94, abs(u @ v) / (np.hypot(*u) * np.hypot(*v) or 1))
                 # A track that comes in at a slant takes more of the street.
                 slant = (WIDE + road[k].width / 2 * cos) / np.sqrt(1 - cos * cos) - WIDE
-                hits.setdefault(int(k), []).append((q, n, d, slant))
+                # In a bend it may stay over the road longer still.
+                strip = shapely.buffer(shapely.ops.substring(line, max(0, d - 70), d + 70), WIDE + 0.5, cap_style="flat")
+                over = shapely.get_parts(shapely.intersection(shapely.buffer(road[k].line, road[k].width / 2, cap_style="flat"), strip))
+                e = shapely.line_locate_point(road[k].line, shapely.points(shapely.get_coordinates(min(over, key=p.distance))))
+                hits.setdefault(int(k), []).append((q, n, d, slant, min(q - slant, float(e.min()) + WIDE), max(q + slant, float(e.max()) - WIDE)))
     out = []
     for k, hs in hits.items():
         w = road[k]
@@ -257,16 +291,18 @@ def crossings(routes, ways, rails):
                 hi = s if hi < s < hi + 12 else hi
             a, b = (shapely.get_coordinates(w.line.interpolate(np.clip(s, 0, w.line.length)))[0] for s in (lo - 2, hi + 2))
             u = (b - a) / (np.hypot(*(b - a)) or 1)
-            out.append({"c": (a + b) / 2, "u": u, "half": (hi - lo) / 2 + slant, "width": w.width, "oneway": bool(w.oneway), "street": w.cls in STREETS,
-                        "at": sorted({(n, round(float(d), 1)) for _, n, d, _ in group})})
+            first, last = min(lo - slant, *(h[4] for h in group)), max(hi + slant, *(h[5] for h in group))
+            a, b = (shapely.get_coordinates(w.line.interpolate(np.clip(s, 0, w.line.length)))[0] for s in (first, last))
+            out.append({"c": (a + b) / 2, "u": u, "half": (last - first) / 2, "width": w.width, "oneway": bool(w.oneway), "street": w.cls in STREETS,
+                        "at": sorted({(n, round(float(d), 1)) for _, n, d, *_ in group})})
     return out
 
 
-def write(path, seg, infra, ways, decks, near, log=print):
+def write(path, seg, infra, ways, decks, near, log=print, platforms=None):
     """Writes the file; returns the ground below the contact wire."""
-    net = Net(seg)
     halts = {name_of(r.names): r.geom for r in infra[infra["class_"].isin(["railway_station", "railway_halt"])].itertuples()}
     plats = [r.geom for r in infra[infra["class_"] == "platform"].itertuples() if tags_of(r.source_tags).get("train") == "yes"]
+    net = Net(seg, plats)
     home = halts[TERMINUS]
     nodes = {}
     for s in range(2 * len(net.c)):
@@ -300,7 +336,7 @@ def write(path, seg, infra, ways, decks, near, log=print):
         for n, p in halts.items():
             if n == TERMINUS or line.distance(p) > 60:
                 continue
-            here = [q for q in plats if q.distance(p) < 220 and q.distance(line) < 9]
+            here = [q for q in plats if q.distance(p) < 220 and q.distance(line) < 5]
             if not here:
                 continue        # passes without a platform on its side
             m = shapely.centroid(min(here, key=lambda q: q.distance(line)))
@@ -322,6 +358,21 @@ def write(path, seg, infra, ways, decks, near, log=print):
         return both
 
     plan = _plan(build, list(LINES), log)
+    gate = min(np.nonzero(inside)[0], key=lambda s: shapely.intersection(net.line[s // 2], near.boundary).distance(shapely.points(MUUGA)))
+    for out, (_, states) in ((False, min((net.route(gate ^ 1, {e}) for e in exits["Liiva"]), key=lambda r: r[0])), (True, min((net.route(e ^ 1, {gate}) for e in exits["Liiva"]), key=lambda r: r[0]))):
+        xy = np.concatenate([net.way(states[0])[:1]] + [net.way(s)[1:] for s in states])
+        line = shapely.linestrings(xy)
+        cut = sorted(line.project(p) for p in shapely.get_parts(shapely.intersection(line, near.boundary)) if p.geom_type == "Point")
+        xy = shapely.get_coordinates(shapely.ops.substring(line, cut[0], cut[-1]))
+        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+        run = {"line": "Muuga", "out": out, "xy": xy, "s": s, "calls": [], "d": _through(xy, s), "long": sum(WAGONS)}
+        for every in (1800, 3600, 5400):
+            start = _between(run, plan, every)
+            if start is not None:
+                plan.append((run, start, every))
+                break
+        else:
+            raise SystemExit("trains: no room for freight")
     rail_decks = [w for w in decks if w.cls == "rail"]
     routes = []
     for r, start, every in plan:
@@ -332,11 +383,15 @@ def write(path, seg, infra, ways, decks, near, log=print):
     q = lambda xy: np.diff(np.rint(xy * [100, -100]).astype(int), axis=0, prepend=[[0, 0]]).ravel().tolist()
     path.write_text(json.dumps({
         "length": LENGTH,
-        "routes": [{"line": r["line"], "out": r["out"], "start": r["start"], "every": r["every"], "p": q(r["xy"]),
+        "wagons": WAGONS,
+        "routes": [{"line": r["line"], "out": r["out"], **({"freight": True} if "long" in r else {}), "start": r["start"], "every": r["every"], "p": q(r["xy"]),
                     "d": np.diff(np.rint(r["d"] * 10).astype(int), prepend=0).tolist(), "s": [[round(d, 1), n] for d, n in r["calls"]],
                     **({"z": np.rint(r["z"] * 100).astype(int).tolist()} if r["z"].any() else {})} for r in routes],
         "crossings": [{"x": round(float(c["c"][0]), 2), "z": round(-float(c["c"][1]), 2), "ux": round(float(c["u"][0]), 4), "uz": round(-float(c["u"][1]), 4),
                        "half": round(float(c["half"]), 1), "width": round(float(c["width"]), 1), "oneway": c["oneway"], "street": c["street"], "at": c["at"]} for c in cross],
+        # Name boards on the platforms; `ux`, `uz` is the way they look.
+        "signs": [{"name": s["name"], "x": round(float(s["at"][0]), 2), "y": round(float(s["at"][2]), 2), "z": round(-float(s["at"][1]), 2),
+                   "ux": round(float(s["way"][0]), 4), "uz": round(-float(s["way"][1]), 4)} for s in (platforms.signs if platforms else [])],
     }, ensure_ascii=False, separators=(",", ":")))
     for r in routes:
         log(f"  trains: {r['line']} {'out' if r['out'] else 'in'} {r['s'][-1] / 1000:.1f} km, {len(r['d']) / 60:.1f} min, starts {r['start']} every {r['every']}, " + ", ".join(n for _, n in r["calls"]))

@@ -3,18 +3,20 @@ import { expect, it } from 'vitest';
 import { LaneGraph } from '../src/traffic/LaneGraph';
 import { signalSpots } from '../src/traffic/spots';
 import { Traffic } from '../src/traffic/Traffic';
-import { TRAIN, Trains, type TrainFile } from '../src/traffic/Trains';
+import { TRAIN, WAGONS, Trains, type TrainFile } from '../src/traffic/Trains';
 import { loadChunk, manifest } from './helpers';
 import { overlap, seeded } from './streets';
 
 const S = manifest.chunkSize, file = JSON.parse(readFileSync('public/world/trains.json', 'utf8')) as TrainFile;
-const boxes = (t: Trains) => t.list.flatMap((q) => q.coaches.map((c, i) => ({ id: q.id, x: c.x, z: c.z, yaw: c.yaw, half: TRAIN.cars[i] / 2 - 0.3, wide: TRAIN.wide })));
+const boxes = (t: Trains) => t.list.flatMap((q) => q.coaches.map((c, i) => ({ id: q.id, x: c.x, z: c.z, yaw: c.yaw, half: q.cars[i] / 2 - 0.3, wide: TRAIN.wide })));
 
 it('the lines call at the halts of the town', () => {
   const names = new Set(file.routes.flatMap((r) => r.s.map(([, n]) => n)));
   for (const n of ['Lilleküla', 'Tondi', 'Järve', 'Nõmme', 'Pääsküla', 'Kitseküla', 'Ülemiste', 'Liiva']) expect(names).toContain(n);
   expect(file.length).toBe(TRAIN.length);
   expect(TRAIN.cars.reduce((a, b) => a + b)).toBe(TRAIN.length);
+  expect(file.wagons).toEqual(WAGONS);
+  expect(file.routes.filter((r) => r.freight).length).toBe(2);
 });
 
 it('no two trains touch in half an hour, and none jumps', () => {

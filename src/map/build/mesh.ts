@@ -11,7 +11,7 @@ export interface MeshData {
   index: Uint32Array<ArrayBuffer>;
 }
 
-export const STYLE = { plain: 0, homes: 1, office: 2, hall: 3, stone: 4, snow: 5, fence: 6, timber: 7, panel: 8, road: 9, church: 10, roof: 11, pane: 12, brick: 13 } as const;
+export const STYLE = { plain: 0, homes: 1, office: 2, hall: 3, stone: 4, snow: 5, fence: 6, timber: 7, panel: 8, road: 9, church: 10, roof: 11, pane: 12, brick: 13, trod: 14 } as const;
 
 /** Style byte with the floor count the map knows for a wall, 0 = not known. */
 export const withFloors = (style: number, floors: number): number => style + 16 * (floors < 16 ? floors : 0);

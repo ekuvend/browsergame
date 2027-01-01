@@ -190,8 +190,39 @@ crossing knows its train long before. A train never brakes for anybody, as in li
 
 - Halts, tracks and switches are from the map. Speeds, times and the platform in the main station are ours. The line to
   Liiva is single track and has a train each way every 30 minutes, the others every 10.
-- A crossing is where a street meets such a track on the level. Half its depth grows when the track comes in at a slant.
+- Freight (`MUUGA`, `WAGONS`) passes through without a halt, slow to start and to stop. It gets the first start at which it
+  meets nobody of the finished passenger timetable. Every 30 minutes each way. Which wagons come is drawn by the number of the run.
+- Nobody drives onto the rails without room behind them. `Traffic.queueEnd` adds up everybody between us and those who
+  stand, as if all had moved up. A gate counts only on its own carriageway.
+- A crossing is where a street meets such a track on the level. Its depth is where a strip as wide as a train lies
+  over the road, so a slant or a bend makes it deeper.
 - `tests/trains.test.ts` runs half an hour of all trains and ten minutes of traffic at each street crossing: no touch.
+
+### Platforms
+
+`tools/map/twb/platforms.py` takes the railway platforms of the map, an outline or only a middle line, and puts the edge
+beside the track at 1.68 m from its middle, farther where a car cuts the corner of a bend. The top is 0.55 m above the
+rails, with ramps at both ends. Chunks carry the finished triangles (`plat_*`), the walls (`rim_*`), furniture (`post_*`)
+and a line to walk on (`stroll_*`); `map/build/platforms.ts` draws them and makes them solid. Name boards are in
+`world/trains.json`.
+
+- The height grid knows nothing of platforms. `World.platform(x, z)` gives the top; feet, sight lines and the surface
+  under a wheel ask it first. A triangle belongs to one chunk and may reach 12 m into the next.
+- Walks on platforms are marked. Nobody leaves one but at its ends, and few people stroll there; most wait.
+- Routes pay 1.5 km extra for passing a halt on a track without its platform. Where that is not enough the train does not call.
+- Ramps, lamps every 26 m, benches, the yellow line and the look of the boards are ours. The height is that of Estonian
+  low-floor platforms, one value for all.
+
+### Cabin
+
+`tools/car/cabin.py` models dash, tunnel, seats, doors, pedals and wheel of the E36 after photos. It is one cabin for both
+views: from the seat with our own shell around it, from outside within the downloaded body, whose own interior is hidden.
+
+- `Frame` is a face in space: the centre stack turned 9 degrees to the driver, the dials, the light switch. Parts are drawn
+  flat and put there. `dials` and `facia` are empty nodes with a size; `Gauges.ts` and `Facia.ts` paint them on a canvas.
+- Shade is baked per corner, so long edges are split first, and what touches is joined to one skin: a corner buried in
+  another part would come out black.
+- The screen-space shade fades out nearer than 2.4 m. Its steps are made for streets and drew stripes on the seats.
 
 ### Trams
 

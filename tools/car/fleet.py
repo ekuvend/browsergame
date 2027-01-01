@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Everyday cars for the street sides: public/cars/fleet.glb.
 
-Five body types of no maker, from a few numbers each, a town bus, a tram and a train in three parts each, in two levels of detail.
+Five body types of no maker, from a few numbers each, a town bus, a tram and a train in three parts each, a diesel and wagons, in two levels of detail.
 One mesh per level. Vertex alpha says what a face is made of, see KIND.
 """
 import sys
@@ -17,6 +17,7 @@ import shapely
 sys.path.insert(0, str(Path(__file__).parent))
 import e36  # noqa: E402
 from bus import Bus  # noqa: E402
+from freight import LONG, Wagon  # noqa: E402
 from train import Train  # noqa: E402
 from tram import Tram  # noqa: E402
 from build import OUT, Glb, index, soft_occlusion  # noqa: E402
@@ -43,6 +44,8 @@ MORE = {"bus": {"near": {"paint": 1700, "cabin": 700, "glass": 60, "matt": 900, 
 MORE |= {f"tram{p}": {"near": {"paint": 1500, "cabin": 600, "matt": 1100, "snow": 450, "rim": 800}, "far": {"paint": 260, "cabin": 160, "glass": 40, "matt": 170, "rim": 30}} for p in ("front", "mid", "rear")}
 
 MORE |= {f"train{p}": {"near": {"paint": 1700, "cabin": 900, "glass": 90, "matt": 1500, "snow": 450, "rim": 900}, "far": {"paint": 300, "cabin": 260, "glass": 40, "matt": 320, "rim": 60}} for p in ("front", "mid", "rear")}
+MORE |= {n: {"near": {"paint": 1900, "glass": 160, "matt": 1900, "snow": 420, "rim": 1400, "plate": 420}, "far": {"paint": 300, "glass": 50, "matt": 330, "snow": 90, "rim": 60, "plate": 40}} for n in LONG}
+MORE["engine"]["near"] |= {"cabin": 700, "matt": 4200, "lamp": 300, "tail": 200}
 
 
 class Car:
@@ -148,6 +151,9 @@ def faces(shop, parts, car):
                 d = car.body(*c.T)
                 keep = ((gradient(car.body, c) * f).sum(1) > .6) & (d > -.012) if kind != "matt" else np.ones(len(p), bool)
                 p, n = p[keep], n[keep]
+            if kind == "snow" and isinstance(car, Wagon):
+                # Nobody sees it from below.
+                p = p[np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])[:, 1] > 0]
             if len(p):
                 out.append((kind, p))
     return out
@@ -202,7 +208,7 @@ def make(job):
 
 
 def all_cars():
-    return {name: Car(**spec) for name, spec in CARS.items()} | {"bus": Bus()} | {f"tram{p}": Tram(p) for p in ("front", "mid", "rear")} | {f"train{p}": Train(p) for p in ("front", "mid", "rear")}
+    return {name: Car(**spec) for name, spec in CARS.items()} | {"bus": Bus()} | {f"tram{p}": Tram(p) for p in ("front", "mid", "rear")} | {f"train{p}": Train(p) for p in ("front", "mid", "rear")} | {n: Wagon(n) for n in LONG}
 
 
 def main(out, *names):

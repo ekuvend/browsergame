@@ -17,6 +17,8 @@ export interface LaneData {
   info: Float32Array<ArrayBuffer>;
   walkPoints: Float32Array<ArrayBuffer>;
   walkStart: Uint32Array<ArrayBuffer>;
+  /** From this walk on they lie on platforms. */
+  strolls: number;
   /** Turn arrows measured on the road: x, z, direction x, z, ways allowed (see WAY). */
   arrows: Float32Array<ArrayBuffer>;
   /** Zebras, kerb to kerb: x, z to x, z, half the width. One on the edge of the chunk is cut there. */
@@ -35,7 +37,7 @@ const TRACK = 1.9;
 /** Room a parked car takes from the street, kerb to mirror. */
 const PARKED = 2.1;
 
-export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32Array): LaneData {
+export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32Array, platforms: number[][] = []): LaneData {
   const xy = raw.get('way_xy'), zq = raw.get('way_z'), attr = raw.get('way_attr');
   const points: number[] = [], start = [0], info: number[] = [], walkPoints: number[] = [], walkStart = [0];
   const at = (k: number) => [xy[k * 2] * XY, zq.length ? zq[k] / m.heightScale + m.heightBase : 0, xy[k * 2 + 1] * XY] as const;
@@ -136,6 +138,12 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
   raw.parts('mark', (a, b, i) => {
     if (m.markKinds[markInfo[i * 6]] === 'zebra') zebras.push(...[a, b - 1].flatMap((k) => [markAt[k * 2] * XY, markAt[k * 2 + 1] * XY]), markInfo[i * 6 + 1] / 200);
   });
+  // On a platform nobody takes another way than its ends.
+  const strolls = walkStart.length - 1;
+  for (const s of platforms) {
+    for (let i = 0; i < s.length; i += 2) walkPoints.push(s[i], 0, s[i + 1]);
+    walkStart.push(walkPoints.length / 3);
+  }
   const f = (v: number[]) => new Float32Array(v), u = (v: number[]) => new Uint32Array(v);
-  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart), arrows: f(arrows), zebras: f(zebras) };
+  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart), strolls, arrows: f(arrows), zebras: f(zebras) };
 }

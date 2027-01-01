@@ -125,3 +125,5 @@ order wet asphalt > packed snow > loose snow > ice.
 Tracks, switches and halts come from the map. Not found in any source we could open: closing times of Estonian level
 crossings, which crossings have arms, and the exact size of the local trains. Those numbers in the game are ours:
 lights 26 s before the train, arms from 6 s later, a train of 74 m.
+Freight runs on tracks the map marks as real, from the Liiva line past Ülemiste toward Muuga. How often, how long and with
+which wagons is ours.

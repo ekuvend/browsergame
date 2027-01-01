@@ -17,6 +17,13 @@ export const TRAM_PAINTS = [0xa32a1e, 0xd6d8d6, 0xc8661c, 0xa32a1e].map((c) => n
 
 /** Trains of no operator, in the orange people here expect. */
 export const TRAIN_PAINTS = [0xd4560f].map((c) => new THREE.Color(c));
+/** Rolling stock that nobody has washed for years. */
+export const WAGON_PAINTS: Record<string, THREE.Color[]> = {
+  engine: [new THREE.Color(0xa8401a)],
+  tank: [0x2b2c2d, 0x3a3b3a, 0x6d6f6c, 0x8a8678, 0x4b2a20].map((c) => new THREE.Color(c)),
+  hopper: [0x6f7568, 0x7d7c72, 0x556258, 0x6a3b2a].map((c) => new THREE.Color(c)),
+  box: [0x5b2b1e, 0x6a3524, 0x4c2a20, 0x3f4a3c].map((c) => new THREE.Color(c)),
+};
 
 export async function loadFleet(url: string): Promise<FleetCar[]> {
   const scene = (await new GLTFLoader().loadAsync(url)).scene, out: FleetCar[] = [];

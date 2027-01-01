@@ -4,7 +4,7 @@ import workletUrl from './engine.worklet.ts?worker&url';
 import { brown, crunch, streetEcho, white } from './noises';
 
 /** Another car, as the ear needs it. */
-export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; kind: 'car' | 'bus' | 'tram' | 'train' }
+export interface Passer { id: number; x: number; y: number; z: number; yaw: number; speed: number; honk: boolean; kind: 'car' | 'bus' | 'tram' | 'train' | 'diesel' }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -178,14 +178,14 @@ export class CarSound implements System {
       if (car.honk && c.currentTime - (this.honked.get(car.id) ?? -9) > 2.5) {
         this.honked.set(car.id, c.currentTime);
         if (car.kind === 'tram') this.bell(0.5 * Math.min(1, 14 / d), pan);
-        else if (car.kind === 'train') this.horn(0.9 * Math.min(1, 40 / d), pan, 0.78, 1.5);
+        else if (car.kind === 'train' || car.kind === 'diesel') this.horn(0.9 * Math.min(1, 40 / d), pan, 0.78, 1.5);
         else this.horn(0.5 * Math.min(1, 9 / d), pan, 0.86 + ((car.id * 37) % 10) * 0.035);
       }
     }
     found.sort((a, b) => a.d - b.d);
     const heard = found.slice(0, this.passing.length), free = this.passing.filter((p) => !heard.some((h) => h.c.id === p.id));
     for (const h of heard) {
-      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), train = h.c.kind === 'train', tram = train || h.c.kind === 'tram', bus = h.c.kind === 'bus', loud = (train ? 1.5 : 1) * Math.min(1, ((h.c.kind === 'car' ? 5 : train ? 14 : 8) / h.d) ** 1.3);
+      const s = this.passing.find((p) => p.id === h.c.id) ?? free.pop()!, now = c.currentTime, v = clamp01(h.c.speed / 18), diesel = h.c.kind === 'diesel', train = diesel || h.c.kind === 'train', tram = train || h.c.kind === 'tram', bus = h.c.kind === 'bus', loud = (train ? 1.5 : 1) * Math.min(1, ((h.c.kind === 'car' ? 5 : train ? 14 : 8) / h.d) ** 1.3);
       const to = (p: AudioParam, value: number) => p.setTargetAtTime(value, now, 0.05);
       s.id = h.c.id;
       to(s.pan.pan, h.pan);
@@ -193,9 +193,9 @@ export class CarSound implements System {
       // Steel on steel rumbles lower than tyres.
       to(s.bed.filter.frequency, (train ? 130 + 300 * v : tram ? 190 + 420 * v : 420 + 700 * v) * h.tone);
       // A bus engine turns slower and is heard standing too.
-      to(s.humGain.gain, (tram ? 0.07 * v : bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
+      to(s.humGain.gain, (diesel ? 0.34 : tram ? 0.07 * v : bus ? 0.2 : 0.1) * loud * (0.4 + 0.6 * v));
       // The motors of a tram whine up with the speed, without gears.
-      to(s.hum.frequency, (train ? 55 + 15 * h.c.speed : tram ? 70 + 26 * h.c.speed : bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
+      to(s.hum.frequency, (diesel ? 31 + 16 * v : train ? 55 + 15 * h.c.speed : tram ? 70 + 26 * h.c.speed : bus ? 27 + ((h.c.speed * 4) % 18) + 8 * v : 34 + ((h.c.speed * 6.5) % 38) + 12 * v) * h.tone);
     }
     for (const s of this.passing) if (!heard.some((h) => h.c.id === s.id)) for (const g of [s.bed.gain, s.humGain]) g.gain.setTargetAtTime(0, c.currentTime, 0.1);
   }

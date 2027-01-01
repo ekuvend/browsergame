@@ -27,6 +27,7 @@ import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
 import { LaneGraph } from '../traffic/LaneGraph';
 import { Ledge } from './build/ledges';
+import { platformAt } from './build/platforms';
 import { signalSpots, stopSpots } from '../traffic/spots';
 import { SnowField, type SnowBase } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
@@ -40,6 +41,8 @@ const HYSTERESIS = 180;
 const BEHIND = 0.4, LEAST = 400;
 /** Built chunks kept on the shelf after they left the scene. Back in one frame, with no work. */
 const SHELF = 48;
+/** Triangles of a platform reach so far into the next chunk, m. */
+const REACH = 12;
 
 interface LiveChunk {
   data: BuiltChunk;
@@ -278,7 +281,7 @@ export class World implements System, SnowGround {
 
   /** Loaded pavements, for people on foot. */
   *pavements() {
-    for (const [key, { data: d }] of this.live) yield { key, x: d.cx * this.size, z: d.cz * this.size, points: d.lanes.walkPoints, start: d.lanes.walkStart, zebras: d.lanes.zebras };
+    for (const [key, { data: d }] of this.live) yield { key, x: d.cx * this.size, z: d.cz * this.size, points: d.lanes.walkPoints, start: d.lanes.walkStart, strolls: d.lanes.strolls, zebras: d.lanes.zebras };
   }
 
   /** False past the edge of the built map. */
@@ -296,10 +299,23 @@ export class World implements System, SnowGround {
     return c.ledge.height(x - c.data.cx * this.size, z - c.data.cz * this.size);
   };
 
+  /** Top of a platform here, -Infinity where there is none. */
+  platform(x: number, z: number): number {
+    let top = -Infinity;
+    // A triangle belongs to one chunk and may reach into the next.
+    const S = this.size, cx = Math.floor(x / S), cz = Math.floor(z / S), u = x - cx * S, v = z - cz * S;
+    for (let j = v < REACH ? -1 : 0; j <= (v > S - REACH ? 1 : 0); j++) for (let i = u < REACH ? -1 : 0; i <= (u > S - REACH ? 1 : 0); i++) {
+      const tops = this.chunkAt((cx + i + 0.5) * S, (cz + j + 0.5) * S)?.data.platforms.tops;
+      if (tops?.length) top = Math.max(top, platformAt(tops, u - i * S, v - j * S));
+    }
+    return top;
+  }
+
   /** `y` tells a bridge deck from the ground below it. */
   surfaceAt = (x: number, y: number, z: number): Surface => {
     const c = this.chunkAt(x, z);
     if (!c) return SURFACES.loose;
+    if (this.platform(x, z) > -Infinity) return SURFACES.packed;
     if (y > this.height(x, z) + 0.6) return SURFACES.asphalt;
     return c.surface.at(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z);
   };
@@ -318,9 +334,9 @@ export class World implements System, SnowGround {
     return out;
   }
 
-  /** False on a bridge deck. */
+  /** False on a bridge deck or a platform. */
   onGround(x: number, y: number, z: number): boolean {
-    return y < this.height(x, z) + 0.6;
+    return y < this.height(x, z) + 0.6 && this.platform(x, z) === -Infinity;
   }
 
   /** Ground and snow before any car came. */

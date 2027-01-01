@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New E36 cabin, built after photos: arched dash, centre stack turned to the driver with radio, trip computer and heating, sports seats and door panels in tan leather, three-spoke wheel, shifter, hand brake, pedals
+- White dials on black by day, amber at night; fuel and water gauges, odometer
+- You see the same seats and dash through the windows from outside
+- Raised platforms at all railway halts and the main station, with ramps, yellow line, lamps, benches, shelters and name boards
+- People wait on the platforms and get in and out of trains
+- Trains take the track that has the platform
+- Freight trains between Liiva and the track to Muuga port: a diesel with 16 tank, hopper or box wagons, 223 m long
+- Level crossings reach as far as the train really covers the road, also in bends; arms are down when you start beside a train
+- Fixed: cars could come to rest between the rails, when a queue stood behind the crossing or the gate of the other carriageway closed
+- Fixed: stripes on seats and doors from the soft shade, ragged black edges on the window posts
 - Trains run from the Baltic station to Pääsküla, Ülemiste and Liiva on the real tracks and call at the real halts
 - Level crossings have lights and bells, and arms where a street crosses. Cars wait, and never stop between the rails. An arm breaks if you drive through it
 - Contact wires and masts over the electric railway

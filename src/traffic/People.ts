@@ -1,7 +1,7 @@
 import { gatesOf, joinZebras, offRoad, type Crosswalk, type Gate, type Zebra } from './zebras';
 
 /** A pavement: x, y, z per point. */
-export interface Pavement { points: Float32Array; key: string }
+export interface Pavement { points: Float32Array; key: string; /** Nobody leaves it but at its ends. */ platform?: boolean }
 
 export type Pace = 'walk' | 'wait' | 'cross' | 'run' | 'down' | 'stand' | 'board';
 
@@ -68,6 +68,9 @@ const BESIDE = 7, DOOR = 15;
 /** Stops on an island belong to a pavement this far off, those on a square even farther. */
 const ISLAND = 32, SQUARE = 80;
 
+/** On platforms people wait; few walk up and down. */
+const QUIET = 0.2;
+
 /** People on foot. They keep to the pavement, look before they cross and get out of the way. */
 export class People {
   readonly walkers: Walker[] = [];
@@ -96,7 +99,7 @@ export class People {
   }
 
   /** Takes the pavements of the loaded chunks; only looks closer when that set changed. */
-  setPavements(chunks: Iterable<{ key: string; x: number; z: number; points: Float32Array; start: Uint32Array; zebras?: Float32Array }>): void {
+  setPavements(chunks: Iterable<{ key: string; x: number; z: number; points: Float32Array; start: Uint32Array; strolls?: number; zebras?: Float32Array }>): void {
     const all = [...chunks], keys = all.map((c) => c.key).sort().join('|');
     if (keys === this.keys) return;
     this.keys = keys;
@@ -114,10 +117,10 @@ export class People {
           points[k] += c.x;
           points[k + 2] += c.z;
         }
-        this.paths.push({ points, key });
+        this.paths.push({ points, key, platform: i >= (c.strolls ?? Infinity) });
       }
     this.total = 0;
-    this.weights = this.paths.map((p) => (this.total += p.points.length));
+    this.weights = this.paths.map((p) => (this.total += p.points.length * (p.platform ? QUIET : 1)));
     this.gates = gatesOf(joinZebras(all), this.options.road ?? (() => false), (x, z, reach, fits) => this.nearest(x, z, reach, fits));
     for (const w of this.walkers) w.toward = null;
     const alive = new Set(this.paths);
@@ -134,7 +137,7 @@ export class People {
       this.wait = 0.2;
       // As many as the pavements around can carry, a point every 2.5 m.
       let points = 0;
-      for (const { points: p } of this.paths) for (let i = 0; i < p.length; i += 30) if (Math.abs(p[i] - x) < FAR && Math.abs(p[i + 2] - z) < FAR) points += Math.min(10, (p.length - i) / 3);
+      for (const { points: p, platform } of this.paths) for (let i = 0; i < p.length; i += 30) if (Math.abs(p[i] - x) < FAR && Math.abs(p[i + 2] - z) < FAR) points += Math.min(10, (p.length - i) / 3) * (platform ? QUIET : 1);
       const most = Math.min(this.options.count, points / 7);
       for (let k = fresh ? this.options.count * 25 : 14; k > 0 && this.walkers.length < most; k--) this.spawn(x, z, fresh);
     }
@@ -356,17 +359,18 @@ export class People {
     const options: { path: Pavement; dir: 1 | -1; next: number; d: number; x: number; z: number }[] = [];
     for (const path of this.paths) {
       if (path === w.path) continue;
-      const p = path.points, m = p.length / 3;
+      // Off a platform only where a pavement begins right beside it, never over the tracks.
+      const far = path.platform || w.path.platform ? HOP : CROSSING, p = path.points, m = p.length / 3;
       if (Math.abs(p[0] - w.x) > 90 && Math.abs(p[m * 3 - 3] - w.x) > 90) continue;
       for (const [at, dir] of [[0, 1], [m - 1, -1]] as [number, 1 | -1][]) {
         const d = Math.hypot(p[at * 3] - w.x, p[at * 3 + 2] - w.z);
-        if (d < CROSSING) options.push({ path, dir, next: Math.min(m - 1, Math.max(0, at + dir)), d, x: p[at * 3], z: p[at * 3 + 2] });
+        if (d < far) options.push({ path, dir, next: Math.min(m - 1, Math.max(0, at + dir)), d, x: p[at * 3], z: p[at * 3 + 2] });
       }
     }
     options.sort((a, b) => a.d - b.d);
     // Nobody crosses just anywhere with a zebra near by.
     const road = this.options.road ?? (() => true), same = options.filter((o) => o.d <= HOP || offRoad(road, w.x, w.z, o.x, o.z));
-    if (!same.length) {
+    if (!same.length && !w.path.platform) {
       const gate = gates.filter((g) => Math.abs(g.at - w.next) < DETOUR).sort((a, b) => Math.abs(a.at - w.next) - Math.abs(b.at - w.next))[0];
       if (gate && w.toward !== gate) {
         w.toward = gate;

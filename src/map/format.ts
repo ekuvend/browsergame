@@ -17,6 +17,8 @@ export interface Manifest {
   wallKinds?: string[];
   roofing?: string[];
   propKinds: string[];
+  /** Names behind post_kind: furniture of the platforms. */
+  platformPosts?: string[];
   barrierKinds: [name: string, height: number, thickness: number][];
   markKinds: string[];
   /** Triangles per arrow: forward, right, forward, right ... metres. */

@@ -12,7 +12,8 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Cheaper ground shader: it is about 70 % of a medium frame in software. First measure on a real GPU
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
 - [ ] Signals: match real phases. 12 junction approaches still have no room for a pole
-- [ ] Raised platforms at the halts; they are flat now. Freight trains
+- [ ] Liiva trains do not call at Kitseküla: the map has no platform on their track there
+- [ ] Traffic can lock up at a junction when three drivers wait for each other in a ring (seen at Nõmme, near -3070, 5635). It clears once you are 60 m away
 - [ ] Aegna island, and the roads just outside the town border
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
@@ -37,6 +38,10 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Freight trains round the town (tests: no two trains touch in half an hour, no car hit at any of 12 street crossings, 3 seeds; pictures)
+- [x] Cars do not stop between the rails (4 crossings, 48 runs)
+- [x] Raised platforms at 33 places; people wait there and board trains (3 tests over all trains and halts, pictures)
+- [x] E36 cabin after photos, seen from the seat and through the windows (pictures by day and night, side by side with the photos)
 - [x] Trains on three lines, with level crossings (tests: no two trains touch, no car hit at any street crossing; pictures)
 - [x] Wires over the electric railway (picture)
 - [x] Snow on the car grows, blows off and falls off in plates (5 tests, pictures)

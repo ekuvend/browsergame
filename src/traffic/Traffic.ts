@@ -282,7 +282,7 @@ export class Traffic {
 
     this.keepOffRails(d, nose, look, stopAt);
     this.letPass(d, nose, look, stopAt);
-    this.crossTracks(d, nose, look, ahead, stopAt);
+    this.crossTracks(d, nose, look, stopAt);
     const lean = this.lean(d, nose) - d.lean;
     // Wheels only move sideways while they roll.
     d.lean += Math.sign(lean) * Math.min(Math.abs(lean), 0.02 + 0.015 * Math.min(v, 6));
@@ -365,26 +365,47 @@ export class Traffic {
   }
 
   /** Waits for a train, and never stops between the rails because of a queue behind them. */
-  private crossTracks(d: Driver, nose: number, look: number, ahead: { gap: number; speed: number } | null, stopAt: (gap: number) => void): void {
+  private crossTracks(d: Driver, nose: number, look: number, stopAt: (gap: number) => void): void {
     for (const { zone: c, closed } of this.gates) {
-      const queue = !!ahead && ahead.speed < 3;
-      if ((!closed && !queue) || Math.hypot((c.ax + c.bx) / 2 - d.x, (c.az + c.bz) / 2 - d.z) > look + 30) continue;
-      const line = [c.ax, c.az, c.bx, c.bz], away = (s: number) => {
+      if (Math.hypot((c.ax + c.bx) / 2 - d.x, (c.az + c.bz) / 2 - d.z) > look + 30) continue;
+      // Only on the street itself: the gate of the other carriageway must not hold a car between the rails.
+      const wx = c.bx - c.ax, wz = c.bz - c.az, wide = Math.hypot(wx, wz), away = (s: number) => {
         d.route.sample(nose + s, spot);
-        return toLine(line, spot.x, spot.z);
+        const px = spot.x - c.ax, pz = spot.z - c.az, across = (px * wx + pz * wz) / wide;
+        return across < 0 || across > wide ? Infinity : Math.abs(px * wz - pz * wx) / wide;
       };
       let from = 0;
       while (from < look && away(from) > c.half) from += STEP / 2;
       if (from >= look) continue;
-      if (from < 0.3) {
-        // Crept over the line: still clear of the train, so stay.
-        if (away(0) > c.half - 0.9 && away(1) < away(0) && d.speed < 2.5) stopAt(0);
-        continue;
-      }
       let to = from;
       while (to < from + 60 && away(to) < c.half) to += STEP;
-      if ((closed || ahead!.gap < to + 2 * d.half + 2.5) && d.speed ** 2 < 2 * 4 * from) stopAt(from - 0.4);
+      const own = to + 2 * d.half + 2.5;
+      if (!closed && this.queueEnd(d, nose, own + 28) >= own) continue;
+      // Crept over the line a little: still clear of the train, so stay.
+      const crept = from < 1 && d.speed < 2.5 && away(0) > c.half - 1.6 && away(1) < away(0);
+      if (crept) stopAt(0);
+      else if (from >= 0.3 && d.speed ** 2 < 2 * 4 * from) stopAt(from - 0.4);
     }
+  }
+
+  /** Where we would come to rest behind those who stand on our way, with all between us and them moved up. */
+  private queueEnd(d: Driver, nose: number, reach: number): number {
+    const line: { at: number; o: Driver }[] = [];
+    for (const o of this.drivers) {
+      if (o === d || Math.hypot(o.x - d.x, o.z - d.z) > reach + 8) continue;
+      for (let s = 0; s < reach; s += STEP) {
+        d.route.sample(nose + s, spot);
+        if (Math.hypot(spot.x - o.x, spot.z - o.z) > STEP * 0.75) continue;
+        line.push({ at: s, o });
+        break;
+      }
+    }
+    let end = Infinity;
+    for (const { at, o } of line.sort((a, b) => b.at - a.at)) {
+      if (o.speed < 2) end = Math.min(end, at - o.half);
+      else end -= 2 * o.half + 2.1;
+    }
+    return end;
   }
 
   /** People at a zebra go first, if there is still room to stop without a fright. */
