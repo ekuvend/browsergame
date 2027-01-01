@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { NightLights } from '../render/NightLights';
 import { grime, type CarMaterials } from './CarModel';
+import { snowCover } from './snowCover';
 import type { Wear } from './Wear';
 
 /** Lamp parts of a downloaded model, each with its own switch. */
@@ -178,6 +179,12 @@ export async function loadDonor(url: string, own: CarMaterials, radius: number, 
     plates: [[front.isEmpty() ? 0.42 : front.min.y - origin.y + 0.235, front.min.z - origin.z - 0.012], [plateAt.y, plateAt.z + 0.006]],
   };
   for (const b of body.values()) (b.kind === 'glass' ? out.glass : out.body).add(meshOf(b, materialFor(b)));
+  const sheet = snowCover([...body.values()].filter((b) => !/Glow/.test(b.kind)).map((b) => ({ position: b.position, index: b.index, holds: b.kind === 'paint' })), -0.5);
+  if (sheet) {
+    const snow = new THREE.Mesh(sheet, own.snow);
+    snow.castShadow = snow.receiveShadow = true;
+    out.body.add(snow);
+  }
   wheels.forEach((set, i) => {
     const g = new THREE.Group();
     for (const b of set.values()) {

@@ -1,3 +1,5 @@
+import { gatesOf, joinZebras, offRoad, type Crosswalk, type Gate, type Zebra } from './zebras';
+
 /** A pavement: x, y, z per point. */
 export interface Pavement { points: Float32Array; key: string }
 
@@ -25,7 +27,11 @@ export interface Walker {
   shift: number;
   /** Where a crossing or an escape leads. */
   goal: { x: number; z: number } | null;
-  then: { path: Pavement; dir: 1 | -1; next: number } | null;
+  then: { path: Pavement; dir: 1 | -1; next: number; /** Places to go first; `cross`: over the road. */ via?: { x: number; z: number; cross?: boolean }[] } | null;
+  /** Zebra this walker heads for along the pavement. */
+  toward: Gate | null;
+  /** Zebra it waits at or walks on. */
+  zebra: Crosswalk | null;
   timer: number;
   vx: number; vz: number;
   brisk: number;
@@ -43,12 +49,20 @@ export interface PeopleOptions {
   clear: (ax: number, az: number, bx: number, bz: number) => boolean;
   /** Do the lights let people over here? */
   lights?: (ax: number, az: number, bx: number, bz: number) => boolean;
+  /** Is this where cars drive? */
+  road?: (x: number, z: number) => boolean;
   onHit?: (w: Walker, speed: number) => void;
 }
 
 const NEAR = 32, FAR = 150;
 /** How far people walk over to another pavement, m. */
 const HOP = 4, CROSSING = 19;
+/** People walk so far along the pavement to a zebra rather than cross anywhere, in points of 2.5 m. */
+const DETOUR = 28;
+/** And so far over open ground, m. */
+const STRAIGHT = 26;
+/** Share of those who pass a zebra and cross there. */
+const TEMPTED = 0.3;
 /** A stop belongs to a pavement this near, unless it says otherwise; people walk so far to a door, m. */
 const BESIDE = 7, DOOR = 15;
 /** Stops on an island belong to a pavement this far off, those on a square even farther. */
@@ -58,6 +72,7 @@ const ISLAND = 32, SQUARE = 80;
 export class People {
   readonly walkers: Walker[] = [];
   private paths: Pavement[] = [];
+  private gates = new Map<Pavement, Gate[]>();
   private keys = '';
   private weights: number[] = [];
   private total = 0;
@@ -81,7 +96,7 @@ export class People {
   }
 
   /** Takes the pavements of the loaded chunks; only looks closer when that set changed. */
-  setPavements(chunks: Iterable<{ key: string; x: number; z: number; points: Float32Array; start: Uint32Array }>): void {
+  setPavements(chunks: Iterable<{ key: string; x: number; z: number; points: Float32Array; start: Uint32Array; zebras?: Float32Array }>): void {
     const all = [...chunks], keys = all.map((c) => c.key).sort().join('|');
     if (keys === this.keys) return;
     this.keys = keys;
@@ -103,6 +118,8 @@ export class People {
       }
     this.total = 0;
     this.weights = this.paths.map((p) => (this.total += p.points.length));
+    this.gates = gatesOf(joinZebras(all), this.options.road ?? (() => false), (x, z, reach, fits) => this.nearest(x, z, reach, fits));
+    for (const w of this.walkers) w.toward = null;
     const alive = new Set(this.paths);
     for (let i = this.walkers.length - 1; i >= 0; i--) if (!alive.has(this.walkers[i].path)) this.walkers.splice(i, 1);
   }
@@ -143,7 +160,7 @@ export class People {
     const group = this.random() < 0.28 ? 2 : 1, brisk = 1.05 + this.random() * 0.55;
     for (let g = 0; g < group; g++) this.walkers.push({
       id: this.next++, dice: this.random(), x: px, y: this.options.ground(px, pz), z: pz, yaw: 0, speed: brisk, pace: 'walk', phase: this.random() * 6, fallen: 0,
-      path, dir, next: Math.min(n - 1, Math.max(0, at + dir)), shift: (g - 0.5 * (group - 1)) * 0.62 + (group > 1 ? 0 : (this.random() - 0.5) * 0.4), goal: null, then: null, timer: 0, vx: 0, vz: 0, brisk,
+      path, dir, next: Math.min(n - 1, Math.max(0, at + dir)), shift: (g - 0.5 * (group - 1)) * 0.62 + (group > 1 ? 0 : (this.random() - 0.5) * 0.4), goal: null, then: null, toward: null, zebra: null, timer: 0, vx: 0, vz: 0, brisk,
     });
   }
 
@@ -167,18 +184,18 @@ export class People {
 
   private make(path: Pavement, next: number, dir: 1 | -1, x: number, z: number, more: Partial<Walker>): Walker {
     const brisk = 1.05 + this.random() * 0.55;
-    return { id: this.next++, dice: this.random(), x, y: this.options.ground(x, z), z, yaw: 0, speed: 0, pace: 'walk', phase: this.random() * 6, fallen: 0, path, dir, next, shift: (this.random() - 0.5) * 0.4, goal: null, then: null, timer: 0, vx: 0, vz: 0, brisk, ...more };
+    return { id: this.next++, dice: this.random(), x, y: this.options.ground(x, z), z, yaw: 0, speed: 0, pace: 'walk', phase: this.random() * 6, fallen: 0, path, dir, next, shift: (this.random() - 0.5) * 0.4, goal: null, then: null, toward: null, zebra: null, timer: 0, vx: 0, vz: 0, brisk, ...more };
   }
 
   /** Pavement point nearest to a place. */
-  private nearest(x: number, z: number, reach: number): { path: Pavement; at: number } | null {
+  private nearest(x: number, z: number, reach: number, fits?: (x: number, z: number) => boolean): { path: Pavement; at: number } | null {
     let best = reach * reach, out: { path: Pavement; at: number } | null = null;
     for (const path of this.paths) {
       const p = path.points;
       if (Math.abs(p[0] - x) > 260 + reach || Math.abs(p[2] - z) > 260 + reach) continue;
       for (let i = 0; i < p.length; i += 3) {
         const d = (p[i] - x) ** 2 + (p[i + 2] - z) ** 2;
-        if (d < best) [best, out] = [d, { path, at: i / 3 }];
+        if (d < best && (!fits || fits(p[i], p[i + 2]))) [best, out] = [d, { path, at: i / 3 }];
       }
     }
     return out;
@@ -283,6 +300,8 @@ export class People {
         w.goal = w.then = null;
       }
     }
+    // Nobody walks into the side of a moving car.
+    if (w.pace !== 'run' && want && this.touches(w, threats)) want = 0;
     const dx = tx - w.x, dz = tz - w.z, d = Math.hypot(dx, dz);
     const reach = w.goal ? 0.35 : 0.9;
     if (d < reach) this.arrive(w);
@@ -308,8 +327,17 @@ export class People {
 
   private arrive(w: Walker): void {
     if (w.then) {
-      Object.assign(w, w.then);
-      w.then = w.goal = null;
+      const step = w.then.via?.shift();
+      if (step) {
+        w.goal = step;
+        w.pace = step.cross ? 'wait' : 'walk';
+        w.timer = 0.3 + this.random() * 0.5;
+        if (!step.cross) w.zebra = null;
+        return;
+      }
+      const { path, dir, next } = w.then;
+      Object.assign(w, { path, dir, next });
+      w.then = w.goal = w.zebra = null;
       w.pace = 'walk';
       return;
     }
@@ -317,7 +345,9 @@ export class People {
       w.goal = null;
       return;
     }
-    const n = w.path.points.length / 3, next = w.next + w.dir;
+    const n = w.path.points.length / 3, next = w.next + w.dir, gates = this.gates.get(w.path) ?? [];
+    const here = w.toward?.at === w.next ? w.toward : !w.toward && this.random() < TEMPTED ? gates.find((g) => g.at === w.next) : undefined;
+    if (here && this.cross(w, here)) return;
     if (next >= 0 && next < n) {
       w.next = next;
       return;
@@ -334,7 +364,21 @@ export class People {
       }
     }
     options.sort((a, b) => a.d - b.d);
-    const good = options.filter((o) => this.options.clear(w.x, w.z, o.x, o.z)).slice(0, 4), pick = good[Math.floor(this.random() * Math.min(good.length, 3))];
+    // Nobody crosses just anywhere with a zebra near by.
+    const road = this.options.road ?? (() => true), same = options.filter((o) => o.d <= HOP || offRoad(road, w.x, w.z, o.x, o.z));
+    if (!same.length) {
+      const gate = gates.filter((g) => Math.abs(g.at - w.next) < DETOUR).sort((a, b) => Math.abs(a.at - w.next) - Math.abs(b.at - w.next))[0];
+      if (gate && w.toward !== gate) {
+        w.toward = gate;
+        w.dir = gate.at < w.next ? -1 : 1;
+        if (gate.at !== w.next) w.next += w.dir;
+        return;
+      }
+      const free = [...this.gates.values()].flat().map((g) => ({ g, d: Math.hypot(g.x - w.x, g.z - w.z) })).filter((q) => q.d < STRAIGHT).sort((a, b) => a.d - b.d);
+      for (const { g } of free) if (offRoad(road, w.x, w.z, g.x, g.z) && this.cross(w, g)) return;
+    }
+    w.toward = null;
+    const good = (same.length ? same : options).filter((o) => this.options.clear(w.x, w.z, o.x, o.z)).slice(0, 4), pick = good[Math.floor(this.random() * Math.min(good.length, 3))];
     if (!pick) {
       w.dir = -w.dir as 1 | -1;
       w.next = Math.min(n - 1, Math.max(0, w.next + w.dir));
@@ -342,10 +386,37 @@ export class People {
     }
     w.goal = { x: pick.x, z: pick.z };
     w.then = { path: pick.path, dir: pick.dir, next: pick.next };
-    if (pick.d > HOP) {
+    if (!same.length) {
       w.pace = 'wait';
       w.timer = 0.5 + this.random() * 1.5;
     }
+  }
+
+  /** Over a zebra: to its end, wait, over, and on along the other pavement. */
+  private cross(w: Walker, gate: Gate): boolean {
+    const { far } = gate, p = far.path.points, x = p[far.at * 3], z = p[far.at * 3 + 2];
+    w.toward = null;
+    if (!this.options.clear(w.x, w.z, gate.x, gate.z) || !this.options.clear(gate.x, gate.z, far.x, far.z) || !this.options.clear(far.x, far.z, x, z)) return false;
+    const dir = this.random() < 0.5 ? 1 : -1, side = (this.random() - 0.5) * gate.over.half, l = Math.hypot(far.x - gate.x, far.z - gate.z), ox = (-(far.z - gate.z) / l) * side, oz = ((far.x - gate.x) / l) * side;
+    w.goal = { x: gate.x + ox, z: gate.z + oz };
+    w.then = { path: far.path, dir, next: far.at, via: [{ x: far.x + ox, z: far.z + oz, cross: true }, { x, z }] };
+    w.zebra = gate.over;
+    return true;
+  }
+
+  /** Zebras where somebody waits or walks. Cars let them go first. */
+  *busy(): Generator<Zebra> {
+    for (const w of this.walkers) if (w.zebra && (w.pace === 'wait' || w.pace === 'cross')) yield* w.zebra.parts;
+  }
+
+  private touches(w: Walker, threats: Threat[]): boolean {
+    const x = w.x + Math.sin(w.yaw) * 0.8, z = w.z - Math.cos(w.yaw) * 0.8;
+    return threats.some((t) => {
+      const dx = x - t.x, dz = z - t.z;
+      if (Math.abs(dx) > 9 || Math.abs(dz) > 9 || Math.hypot(t.vx, t.vz) < 0.3) return false;
+      const s = Math.sin(t.yaw), c = Math.cos(t.yaw), out = Math.abs(dx * c + dz * s), now = Math.abs((w.x - t.x) * c + (w.z - t.z) * s);
+      return Math.abs(dx * s - dz * c) < t.half + 0.5 && out < t.wide + 0.5 && out < now;
+    });
   }
 
   private roadClear(w: Walker, tx: number, tz: number, threats: Threat[]): boolean {
@@ -354,7 +425,8 @@ export class People {
       const v = Math.hypot(t.vx, t.vz), dx = mx - t.x, dz = mz - t.z, d = Math.hypot(dx, dz);
       if (v < 0.8) return false;
       const along = (dx * t.vx + dz * t.vz) / v, side = Math.abs(dx * t.vz - dz * t.vx) / v;
-      return along > -3 && along < v * need && side < 9 && d < 70;
+      // One so near may turn in here.
+      return along > -3 && ((along < v * need && side < 9 && d < 70) || d < 13);
     });
   }
 
@@ -370,7 +442,7 @@ export class People {
           w.timer = 3.5 + this.random() * 3;
           const k = Math.min(0.75, 9 / v);
           [w.vx, w.vz] = [t.vx * k + (dx - 0) * 0.3, t.vz * k + dz * 0.3];
-          w.goal = w.then = null;
+          w.goal = w.then = w.zebra = null;
           this.options.onHit?.(w, v);
           return;
         }
@@ -389,7 +461,7 @@ export class People {
         if (!this.options.clear(w.x, w.z, gx, gz)) continue;
         w.pace = 'run';
         w.goal = { x: gx, z: gz };
-        w.then = null;
+        w.then = w.zebra = null;
         w.timer = 1.1;
         break;
       }

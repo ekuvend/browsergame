@@ -1,3 +1,4 @@
+import type { Zebra } from './zebras';
 import type { LaneGraph, Link, StopSpot } from './LaneGraph';
 import { BUS_RANK, Route, STEP, type Crossing } from './Route';
 import { lightAt } from './signals';
@@ -82,6 +83,8 @@ export class Traffic {
   hazards: Hazard[] = [];
   /** Where trams will be in the next seconds: x, z along each track. */
   claims: number[][] = [];
+  /** Zebras with people at them, without lights. */
+  zebras: Zebra[] = [];
   private next = 1;
   private random: () => number;
   private version = -1;
@@ -275,6 +278,7 @@ export class Traffic {
     }
 
     this.keepOffRails(d, nose, look, stopAt);
+    this.letPass(d, nose, look, stopAt);
     const lean = this.lean(d, nose) - d.lean;
     // Wheels only move sideways while they roll.
     d.lean += Math.sign(lean) * Math.min(Math.abs(lean), 0.02 + 0.015 * Math.min(v, 6));
@@ -351,6 +355,22 @@ export class Traffic {
         if (least > 1.5) break;
         if (s > 0.5) stopAt(s - 0.5);
         else if (away > 1.5) stopAt(0);
+        break;
+      }
+    }
+  }
+
+  /** People at a zebra go first, if there is still room to stop without a fright. */
+  private letPass(d: Driver, nose: number, look: number, stopAt: (gap: number) => void): void {
+    if (d.stuck > 30) return;
+    for (const c of this.zebras) {
+      const line = [c.ax, c.az, c.bx, c.bz];
+      if (Math.hypot((c.ax + c.bx) / 2 - d.x, (c.az + c.bz) / 2 - d.z) > look + 20) continue;
+      for (let s = 0; s < look; s += STEP / 2) {
+        d.route.sample(nose + s, spot);
+        if (toLine(line, spot.x, spot.z) > c.half + 0.6) continue;
+        // On it already: clear it.
+        if (s > 0.2 && d.speed ** 2 < 2 * 3.2 * s) stopAt(s);
         break;
       }
     }

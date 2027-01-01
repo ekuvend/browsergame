@@ -17,7 +17,6 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
 - [ ] Better own figures for people. The fallback is plain
 - [ ] Trams on their real lines (the open data has tracks and stops, no line numbers)
-- [ ] Zebras: let people prefer them to crossing anywhere
 
 ## Testing
 
@@ -36,6 +35,11 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] People use a zebra when one is near, drivers stop for them (tests: 16 seeds, nobody hit)
+- [x] Nobody walks into the side of a moving car (same tests)
+- [x] Snow on the M3 is a body with a rounded rim on roof and boot, and melts from the warm bonnet (test, pictures)
+- [x] Small closed pits (133 cellar stairs and the like) are covered, so they leave no broken walls (all streets still drivable)
+- [x] The small map no longer lies over the list of keys (picture)
 - [x] Upright walls and rock faces from the 1 m ground model (tests, pictures of Laagna tee and Toompea; all streets still drivable)
 - [x] People at bus and tram stops who get in and out; people keep apart; dogs and shopping bags (tests, pictures)
 - [x] Turn signals and hazard lights on other cars, shown before a lane change (tests, picture)
@@ -106,7 +110,7 @@ A task moves to Completed only after a test or a look at the running game.
 - Wall materials after a neighbour are guesses: 13 334 houses. Two in three houses have no mapped floor count
 - Rooms behind windows show on medium and high only
 - Traffic follows lane counts by rule, so some junctions have fewer lanes than real
-- People may cross anywhere up to 19 m wide, not only at zebras
+- Where no zebra is near, people still cross anywhere up to 19 m wide
 - Dust over a wet road showed faint stripes before the reflections were rewritten; not checked again
 - The seat view uses our own cabin, not the one of the downloaded M3
 - Snow on the glass is drawn only from the seat
@@ -123,7 +127,8 @@ A task moves to Completed only after a test or a look at the running game.
 - Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
 - Trams wander over the network; they do not follow real lines. Sidings and depots are left out
 - Cars may brush a corner in tight junctions: 2 of 30 simulated runs of 5 minutes, one or two moments each. It was 6 of 18 before
-- Walls of narrow pits and stairwells (Harju hill, Komandandi) have short gaps, filled with snow
+- Some long walls (Harju hill, Toompea) still have short gaps, filled with snow
+- Stairwells and cellar pits are covered with snow instead of open
 - Turn arrows are known for 867 places only; elsewhere the lane rule is right lane right, left lane left
 - Trains do not run; railway crossings are only drawn
 

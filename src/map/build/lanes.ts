@@ -19,6 +19,8 @@ export interface LaneData {
   walkStart: Uint32Array<ArrayBuffer>;
   /** Turn arrows measured on the road: x, z, direction x, z, ways allowed (see WAY). */
   arrows: Float32Array<ArrayBuffer>;
+  /** Zebras, kerb to kerb: x, z to x, z, half the width. One on the edge of the chunk is cut there. */
+  zebras: Float32Array<ArrayBuffer>;
 }
 
 /** Ways a turn arrow allows, as bits. */
@@ -26,6 +28,7 @@ export const WAY = { ahead: 1, right: 2, left: 4 };
 /** In the order of ARROWS in tools/map/twb/ortho.py. */
 const ARROW_WAYS = [1, 2, 4, 3, 5];
 export const ARROW_STRIDE = 5;
+export const ZEBRA_STRIDE = 5;
 
 /** Half the width a tram sweeps, plus a step. Nobody strolls there. */
 const TRACK = 1.9;
@@ -129,6 +132,10 @@ export function buildLanes(raw: RawChunk, m: Manifest, room: Room, cars: Float32
     const a = (arrowInfo[i * 4 + 2] / 65536) * Math.PI * 2;
     arrows.push(arrowAt[i * 2] * XY, arrowAt[i * 2 + 1] * XY, Math.cos(a), -Math.sin(a), ARROW_WAYS[arrowInfo[i * 4]]);
   }
+  const zebras: number[] = [], markAt = raw.get('mark_xy'), markInfo = raw.get('mark_attr');
+  raw.parts('mark', (a, b, i) => {
+    if (m.markKinds[markInfo[i * 6]] === 'zebra') zebras.push(...[a, b - 1].flatMap((k) => [markAt[k * 2] * XY, markAt[k * 2 + 1] * XY]), markInfo[i * 6 + 1] / 200);
+  });
   const f = (v: number[]) => new Float32Array(v), u = (v: number[]) => new Uint32Array(v);
-  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart), arrows: f(arrows) };
+  return { points: f(points), start: u(start), info: f(info), walkPoints: f(walkPoints), walkStart: u(walkStart), arrows: f(arrows), zebras: f(zebras) };
 }

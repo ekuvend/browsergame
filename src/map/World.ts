@@ -276,7 +276,7 @@ export class World implements System, SnowGround {
 
   /** Loaded pavements, for people on foot. */
   *pavements() {
-    for (const [key, { data: d }] of this.live) yield { key, x: d.cx * this.size, z: d.cz * this.size, points: d.lanes.walkPoints, start: d.lanes.walkStart };
+    for (const [key, { data: d }] of this.live) yield { key, x: d.cx * this.size, z: d.cz * this.size, points: d.lanes.walkPoints, start: d.lanes.walkStart, zebras: d.lanes.zebras };
   }
 
   /** False past the edge of the built map. */
@@ -300,6 +300,12 @@ export class World implements System, SnowGround {
     if (!c) return SURFACES.loose;
     if (y > this.height(x, z) + 0.6) return SURFACES.asphalt;
     return c.surface.at(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z);
+  };
+
+  /** Where cars drive, kerb to kerb. */
+  isRoad = (x: number, z: number): boolean => {
+    const c = this.chunkAt(x, z);
+    return !!c && c.surface.roadDepth(x - c.data.cx * this.size, z - c.data.cz * this.size) > 0.2;
   };
 
   /** Kerb and untouched snow at a point. Nothing on bridges. */

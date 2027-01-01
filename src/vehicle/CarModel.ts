@@ -72,9 +72,14 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
         float snowy = smoothstep(0.38, 0.75, where + (gA - 0.5) * 0.5 + (gB - 0.5) * 0.35 + (gC - 0.5) * 0.15) * step(0.02, where);
         ${cover ? `float big = gn(vCar * vec3(2.1, 1.0, 1.7) + 7.0), flat_ = smoothstep(0.78, 0.94, normalize(vFace).y) * smoothstep(0.78, 0.9, vCar.y);
         float fine = 1.0 - smoothstep(0.3, 1.2, fwidth(vCar.x) * 60.0);
-        float lies = flat_ * (0.30 + 0.62 * big + 0.20 * gA + (gn(vCar * vec3(17.0, 9.0, 17.0)) - 0.5) * 0.16 + (gB - 0.5) * 0.06 * fine);
-        snowy = max(snowy, smoothstep(0.44, 0.60, lies)); tall_ = 0.010 * smoothstep(0.44, 0.72, lies) + 0.0016 * (gn(vCar * vec3(33.0)) - 0.5) * smoothstep(0.5, 0.6, lies);` : ''}
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90), snowy);
+        // A crust on the bonnet that melts from the front over the warm engine. Roof and boot carry a real sheet (snowCover.ts).
+        float warm = smoothstep(-0.55, -1.75, vCar.z) * 0.62 + smoothstep(-0.6, -0.45, vCar.z) * 0.7;
+        float lies = flat_ * (0.56 - warm + 0.34 * big + 0.16 * gA + (gn(vCar * vec3(17.0, 9.0, 17.0)) - 0.5) * 0.10 + (gB - 0.5) * 0.05 * fine);
+        float sheet = smoothstep(0.46, 0.58, lies), soft_ = smoothstep(0.46, 0.86, lies);
+        snowy = max(snowy, sheet);
+        // Thick in the middle, wind waves and small lumps on top.
+        tall_ = 0.026 * soft_ + sheet * (0.016 * (gn(vCar * vec3(5.5, 1.0, 3.2) + 3.0) - 0.5) + 0.006 * (gn(vCar * vec3(14.0, 1.0, 11.0)) - 0.5) + 0.0016 * (gn(vCar * vec3(46.0)) - 0.5) * fine);` : ''}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90) * (0.9 + 0.1 * smoothstep(0.0, 0.03, tall_ + 0.01)), snowy);
         film = max(film, snowy);
         roughnessFactor = mix(roughnessFactor, 0.92, film);
         ${prisms ? `// Small prisms catch the light.

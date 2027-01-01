@@ -5,14 +5,15 @@ A soil bank spreads it. A wall runs where the ground passes the middle of its st
 """
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
-import rasterio
 import shapely
 from scipy.ndimage import binary_closing, binary_propagation, gaussian_filter, maximum_filter, minimum_filter
 
-from .config import CHUNK, E0, N0, TERRAIN_CELL
-from .sources import dtm_sheets, fetch_dtm
+from .config import CHUNK, TERRAIN_CELL
+from .dem import ground_sheet
+from .sources import dtm_sheets
 
 TALL = 2.4      # lowest step that counts, m
 SHARP = 0.62    # share of the step that lies within 2 m: this much begins a wall, LOOSE carries it on
@@ -53,10 +54,8 @@ def _at(a, q):
     return (a[j, i] * (1 - u) + a[j, i + 1] * u) * (1 - v) + (a[j + 1, i] * (1 - u) + a[j + 1, i + 1] * u) * v
 
 
-def _sheet(sheet):
-    with rasterio.open(fetch_dtm(sheet)) as r:
-        left, top, a = r.bounds.left - E0, r.bounds.top - N0, r.read(1).astype("f4")
-    a = np.where(a < -100, 0, a)
+def _sheet(sheet, keep=None):
+    left, top, a, _ = ground_sheet(sheet, keep)
     hi, lo = maximum_filter(a, SPAN), minimum_filter(a, SPAN)
     step = maximum_filter(a, 3) - minimum_filter(a, 3)
     high = hi - lo
@@ -131,10 +130,10 @@ def _joined(walls):
     return out
 
 
-def faces(bounds, near, log=print):
+def faces(bounds, near, log=print, keep=None):
     """[(k, 2) points, (k,) foot heights, (k,) top heights]; x east, y north, the high side is on the left."""
     with ProcessPoolExecutor(3) as ex:
-        out = [w for part in ex.map(_sheet, dtm_sheets(bounds, near)) for w in part]
+        out = [w for part in ex.map(partial(_sheet, keep=keep), dtm_sheets(bounds, near)) for w in part]
     log(f"  cliffs: {len(out)} faces")
     out = _joined(out)
     log(f"  cliffs: {len(out)} after joining")

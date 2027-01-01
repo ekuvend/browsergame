@@ -117,5 +117,5 @@ export function transferables(c: BuiltChunk): ArrayBuffer[] {
   return [...ground, c.ledges.cap.buffer, c.ledges.normal.buffer, c.ledges.walls.buffer, c.cells.solid.buffer, c.cells.fence.buffer, c.tops.buffer, c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
     c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
-    c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer, c.lanes.arrows.buffer];
+    c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer, c.lanes.arrows.buffer, c.lanes.zebras.buffer];
 }

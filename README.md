@@ -14,6 +14,7 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 ![Bus at a stop in Mustamäe](docs/bus-stop.jpg)
 ![Getting into the tram at Vabaduse väljak](docs/tram.jpg)
 ![Walls of the Laagna tee canal](docs/laagna-wall.jpg)
+![Snow on the M3](docs/m3-snow.jpg)
 ![A car shows where it turns](docs/turn-signal.jpg)
 ![Footbridge over Laagna tee, Lasnamäe](docs/footbridge.jpg)
 ![Sõpruse puiestee, blue hour](docs/mustamae.jpg)

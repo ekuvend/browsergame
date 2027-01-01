@@ -13,7 +13,7 @@ import { People, type Door, type Threat, type Walker } from './People';
 import { PeopleView } from './PeopleView';
 import type { Hazard } from './Traffic';
 import { Traffic } from './Traffic';
-import { mayWalk } from './signals';
+import { hasLights, mayWalk } from './signals';
 import { SnowPrints } from './SnowPrints';
 import { bodyOf, TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
@@ -69,7 +69,7 @@ export class Town {
     this.trams = new Trams([], { count: 0, seen: this.seen, lamps: () => world.streets.lamps(), height: (x, z) => (world.loaded(x, z) ? world.height(x, z) : NaN) });
     this.coaches = new TramBodies(physics, this.trams);
     this.cars = new TrafficView(this.traffic, this.trams, this.bodies, world.fleet, world.night, scene);
-    this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, onHit,
+    this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, road: world.isRoad, onHit,
       lights: (ax, az, bx, bz) => mayWalk(world.clock.value, world.streets.lamps(), ax, az, bx, bz) });
     fetch(`${baseUrl}world/trams.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((f: TramFile) => {
       const rails = readTrams(f);
@@ -125,6 +125,7 @@ export class Town {
     this.traffic.hazards.length = this.afoot;
     this.trams.update(dt, clock, x, z, this.traffic.drivers, [...this.traffic.hazards, ...this.strollers], fresh);
     this.traffic.hazards.push(...this.trams.hazards());
+    this.traffic.zebras = [...new Set(this.people.busy())].filter((z) => !hasLights(this.world.streets.lamps(), z.ax, z.az, z.bx, z.bz));
     this.traffic.claims = this.trams.list.map((t) => t.claim);
     this.traffic.update(dt, clock, x, z, fresh);
     if (fresh) this.fresh = false;

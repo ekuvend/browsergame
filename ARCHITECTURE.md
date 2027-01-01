@@ -204,6 +204,21 @@ height lies within two cells, and the ground stays high behind) and cuts them in
 - `Ledge` (`src/map/build/ledges.ts`) tells the height at a point; `World.height` asks it. `gridHeight` does not know walls.
 - No walls through houses, streets or along water, and none where two would share a cell.
 
+Small closed pits are covered before walls are looked for (`dem.ground_sheet`), but never near a street or water.
+
+### Zebras
+
+`lanes.ts` ships each zebra; `joinZebras` joins those cut by a chunk border. `gatesOf` turns them into ways over the whole
+street, from kerb to kerb: a street with an island has a zebra on each part (`Crosswalk.parts`). Each end is tied to a
+pavement with no other road between, or people would walk over a side street unseen. `People` takes such a way when one is
+near; drivers stop for the parts in use (`Traffic.letPass`) unless lights rule there. Run `tests/zebras.test.ts` with new
+seeds after a change.
+
+### Snow on the M3
+
+`snowCover.ts` looks straight down on the loaded model, finds level paint and builds one sheet over it, thin at the rim. It
+bridges shut lines. The bonnet has only a crust in the paint shader, as the engine is warm.
+
 ### Stops, dogs and bags
 
 `People` fills a stop once when it comes near, lets those who wait walk to an open door (`Town.doors`), and lets others

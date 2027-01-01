@@ -77,8 +77,10 @@ def main(name):
     water = sf.water_bodies(data["water"])
     woods = [r.geom for r in data["land"].itertuples()
              if r.class_ in ("wood", "forest") and r.geom.geom_type.endswith("Polygon")]
+    ways, paths = rd.load_ways(data["segment"])
+    through = np.array([w.line for w in ways] + [g for g, _ in water])
     if region.elevation == "landboard":
-        dem = landboard_ground(wide, near, log)
+        dem = landboard_ground(wide, near, log, through)
     else:
         dem = copernicus_ground(wide, [(b["geom"], b["h"] - b["base"]) for b in blds], woods, water, log)
 
@@ -89,7 +91,6 @@ def main(name):
 
     lk.finish(blds, region.id, log)
 
-    ways, paths = rd.load_ways(data["segment"])
     if region.elevation == "landboard":
         n = rd.surveyed_widths(ways, *load_etak_roads(wide)[:2])
         log(f"  surveyed width for {n} of {len(ways)} ways")
@@ -108,7 +109,7 @@ def main(name):
         keep = [shapely.buffer(b["geom"], 1.0) for b in blds if b["base"] < 3]
         keep += [shapely.buffer(w.line, w.width / 2 + 0.3, cap_style="flat") for w in ways if not w.deck]
         keep += [shapely.buffer(g, 3.0) for g, _ in water]
-        terrain.ledges = cliffs.Ledges(terrain, cliffs.faces(wide, near, log), np.array(keep), log)
+        terrain.ledges = cliffs.Ledges(terrain, cliffs.faces(wide, near, log, through), np.array(keep), log)
     feet = ft.footbridges(data["segment"], ways, terrain.sample, log)
     decks = [w for w in ways if w.deck] + feet
     piers = ft.piers(decks, ways, water, terrain.sample, log)

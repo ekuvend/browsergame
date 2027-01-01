@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- People walk to a zebra when one is near, and cars stop for them
+- Fixed: people walked into the side of slow cars and buses
+- Snow lies thick on the roof and boot of the M3, with a soft rim; on the bonnet it melts
+- Cellar stairs and other small pits no longer leave broken walls in the snow
+- The small map hides while the list of keys is open
 - Stone walls and rock faces stand upright where the 1 m ground model shows them: the Laagna tee canal, bastions, limestone cliffs, ramps
 - People wait at bus and tram stops, get in when the doors open, and others get out. Nobody walks through another
 - Dogs on a leash, shopping bags
