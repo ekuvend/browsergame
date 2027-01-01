@@ -68,6 +68,8 @@ export interface VehicleSpec {
   tyres: { grip: number; frontGrip: number };
   drag: number;
   paint: number;
+  /** Colour of seats and door panels; black when left out. */
+  leather?: number;
   /** File in public/cars, without .glb. */
   model: string;
   /** Model the player may put in public/cars/source. Drawn instead when it is there. */

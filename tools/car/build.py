@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import cabin  # noqa: E402
 import e36  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "public" / "cars"
@@ -42,7 +43,7 @@ def index(p, n, c):
     return p[first], n[first], c[first], t
 
 
-def soft_occlusion(groups, p, n, rays=128):
+def soft_occlusion(groups, p, n, rays=160):
     """One answer per point and side, then evened out along the edges: corners
     that guess on their own make a smooth panel look like crumpled paper."""
     key = np.column_stack([np.round(p * 1e4), np.round(n * 4)]).astype("i8")
@@ -98,18 +99,24 @@ class Glb:
             ao = soft_occlusion(scene, p, n) if scene is not None else np.ones(len(p))
             p, n, ao, t = index(p, n, ao)
             count += len(t)
-            nq = np.zeros((len(n), 4), "i1")
-            nq[:, :3] = np.round(n * 127)
+            # Two bytes each: gentle curves show bands with one.
+            nq = np.zeros((len(n), 4), "<i2")
+            nq[:, :3] = np.round(n * 32767)
             col = np.full((len(n), 4), 255, "u1")
             col[:, :3] = np.round(np.clip(ao, 0, 1) * 255)[:, None]
             idx = t.astype("u2" if len(p) < 65536 else "u4").ravel()
-            prims.append({"attributes": {"POSITION": self.view(p.astype("f4"), 34962, 5126, "VEC3", bounds=True), "NORMAL": self.view(nq, 34962, 5120, "VEC3", True),
+            prims.append({"attributes": {"POSITION": self.view(p.astype("f4"), 34962, 5126, "VEC3", bounds=True), "NORMAL": self.view(nq, 34962, 5122, "VEC3", True),
                                          "COLOR_0": self.view(col, 34962, 5121, "VEC4", True)},
                           "indices": self.view(idx, 34963, 5123 if idx.dtype == np.uint16 else 5125, "SCALAR"), "material": self.material(mat)})
         self.j["meshes"].append({"name": name, "primitives": prims})
         self.j["nodes"].append({"name": name, "mesh": len(self.j["meshes"]) - 1, "translation": list(at)})
         self.j["scenes"][0]["nodes"].append(len(self.j["nodes"]) - 1)
         print(f"  {name}: {count} triangles, {len(prims)} materials")
+
+    def mark(self, name, pose, extras=None):
+        """A named place without a shape, for what the game draws itself."""
+        self.j["nodes"].append({"name": name, **pose, **({"extras": extras} if extras else {})})
+        self.j["scenes"][0]["nodes"].append(len(self.j["nodes"]) - 1)
 
     def save(self, path):
         while len(self.bin) % 4:
@@ -142,13 +149,31 @@ def outer_only(faces, field):
     return {"glass": (p[keep], n[keep])}
 
 
+def line_cabin(faces, field):
+    """The hollow of the shell is one surface: roof and posts in light cloth, carpet on the floor."""
+    p, n = faces.pop("interior")
+    # Walls of the window cuts that lie deeper than the rubber are lining too.
+    q, m = faces["trim"]
+    c = q.mean(1)
+    k = (c[:, 1] > .85) & (c[:, 2] > -1.1) & (c[:, 2] < 1.9) & (field(*c.T) < -.013)
+    faces["trim"] = q[~k], m[~k]
+    p, n = np.concatenate([p, q[k]]), np.concatenate([n, m[k]])
+    c, up = p.mean(1), n.mean(1)[:, 1]
+    # The line between dark and light follows the sill of the side windows.
+    roof, floor = c[:, 1] > np.interp(c[:, 2], (-.62, .9, 1.2), (.965, .985, 1.04)), (c[:, 1] < .40) & (up > .3)
+    for name, k in (("liner", roof), ("carpet", floor), ("interior", ~(roof | floor))):
+        q = faces.get(name, (p[:0], n[:0]))
+        faces[name] = (np.concatenate([q[0], p[k]]), np.concatenate([q[1], n[k]]))
+    return faces
+
+
 def main(name):
     t0 = time.time()
     car = {"e36": e36}[name]
-    shop, parts, glass, cabin = car.build()
+    shop, parts, glass, solids = car.build()
     print(f"solids {time.time() - t0:.0f} s")
-    body = join(shop, parts)
-    inside = join(shop, cabin)
+    body = line_cabin(join(shop, parts), car.body)
+    inside = join(shop, solids)
     glazing = outer_only(shop.faces(glass), car.body)
     ground = np.array([[[-6, 0, -6], [-6, 0, 6], [6, 0, 6]], [[-6, 0, -6], [6, 0, 6], [6, 0, -6]]], float)
     solid = [p for k, (p, _) in {**body}.items()] + [p for p, _ in inside.values()]
@@ -159,7 +184,11 @@ def main(name):
     g.node("snow", join(shop, [car.snow(shop)]), None)
     w = join(shop, car.wheel(shop))
     g.node("wheel", w, [p for p, _ in w.values()])
-    g.node("steering", join(shop, [car.steering_wheel(shop)]), None, at=(-.36, .86, -.17))
+    rim = join(shop, cabin.steering_wheel(shop))
+    g.node("steering", rim, [p for p, _ in rim.values()], at=cabin.WHEEL_AT)
+    x, y, w, h = cabin.FACIA
+    g.mark("facia", cabin.STACK.node(x, y, -.0058), {"size": [w, h]})
+    g.mark("dials", cabin.DIALS.node(0, 0, .0035), {"size": [.364, .104]})
     g.save(OUT / f"{name}.glb")
     print(f"{time.time() - t0:.0f} s")
 

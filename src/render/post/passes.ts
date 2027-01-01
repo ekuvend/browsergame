@@ -29,7 +29,11 @@ export const aoShader = (o: PostOptions) => /* glsl */ `
   void main() {
     float d = rawDepth(u);
     if (d >= 1.0) { color = vec4(1.0, 1.0, 0.0, 1.0); return; }
-    vec3 c = viewAt(u, d), n = normalAt(u, c);
+    vec3 c = viewAt(u, d);
+    // The cabin has its shade baked in, finer than steps this wide could find it.
+    float ours = smoothstep(1.1, 2.4, -c.z);
+    if (ours <= 0.0) { color = vec4(1.0, clamp(-c.z / 400.0, 0.0, 1.0), 0.0, 1.0); return; }
+    vec3 n = normalAt(u, c);
     float turn = dither(gl_FragCoord.xy), start = dither(gl_FragCoord.yx + 17.0);
     float reach = 1.5, scale = reach * uProj[1][1] * 0.5 / -c.z;     // world reach on screen
     float r = min(scale, 0.22), seen = 0.0;
@@ -47,7 +51,7 @@ export const aoShader = (o: PostOptions) => /* glsl */ `
       seen += 1.0 - horizon;
     }
     float ao = seen / ${o.aoDirections}.0;
-    color = vec4(clamp((ao - 0.02) * 1.06, 0.0, 1.0), clamp(-c.z / 400.0, 0.0, 1.0), 0.0, 1.0);
+    color = vec4(mix(1.0, clamp((ao - 0.02) * 1.06, 0.0, 1.0), ours), clamp(-c.z / 400.0, 0.0, 1.0), 0.0, 1.0);
   }`;
 
 export const BLUR = /* glsl */ `

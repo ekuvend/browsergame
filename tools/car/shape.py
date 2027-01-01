@@ -66,7 +66,7 @@ def poly_sdf(poly):
     return f
 
 
-def table(poly, step=.002, margin=.6, soft=1.6):
+def table(poly, step=.002, margin=.6, soft=3.2):
     """The same field from a lookup table: fast, and soft enough to hide the corners of the outline."""
     v = np.asarray(poly)
     lo, hi = v.min(0) - margin, v.max(0) + margin
@@ -74,7 +74,7 @@ def table(poly, step=.002, margin=.6, soft=1.6):
     f = poly_sdf(v)
     with ThreadPoolExecutor(4) as pool:
         t = np.concatenate(list(pool.map(lambda x: f(*np.meshgrid(x, ax[1], indexing="ij")), np.array_split(ax[0], 24))))
-    t = gaussian_filter(t, soft)
+    t = gaussian_filter(t, soft, mode="nearest")
 
     def g(x, y):
         c = np.stack([(np.asarray(x) - lo[0]) / step, (np.asarray(y) - lo[1]) / step])
@@ -82,7 +82,7 @@ def table(poly, step=.002, margin=.6, soft=1.6):
     return g
 
 
-def gradient(f, p, h=4e-3):
+def gradient(f, p, h=6e-3):
     g = np.empty_like(p)
     for k in range(3):
         e = np.zeros(3)
@@ -114,8 +114,8 @@ class Shop:
         with ThreadPoolExecutor(4) as pool:
             return np.concatenate(list(pool.map(lambda x: f(*np.meshgrid(x, ax[1], ax[2], indexing="ij")), slabs)))
 
-    def field(self, f, box, step, material, tol=4e-4, vol=None):
-        """Solid from a distance field. `box` = x0, x1, y0, y1, z0, z1."""
+    def field(self, f, box, step, material, tol=4e-4, vol=None, longest=None):
+        """Solid from a distance field. `box` = x0, x1, y0, y1, z0, z1. Edges over `longest` are split, so shade has corners to live on."""
         lo, _ = self.grid(box, step)
         if vol is None:
             vol = self.sample(f, box, step)
@@ -132,7 +132,8 @@ class Shop:
             raise RuntimeError(f"{material}: {s.status()}")
         if s.volume() < 0:
             s = m3.Manifold(m3.Mesh(v.astype("f4"), t[:, ::-1].astype("u4")))
-        return self.tag(s.simplify(tol), material, f)
+        s = s.simplify(tol)
+        return self.tag(s.refine_to_length(longest) if longest else s, material, f)
 
     def faces(self, solid):
         """(material, positions, normals) per material, not indexed yet."""

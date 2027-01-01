@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { carMaterials, loadCar, plates, PLATES, wheelMaterials, type CarMaterials } from './CarModel';
 import { loadDonor, type DonorCar } from './DonorCar';
 import type { NightLights } from '../render/NightLights';
+import { Facia } from './Facia';
 import { Gauges } from './Gauges';
 import type { Vehicle } from './Vehicle';
 import { RoofSnow } from './RoofSnow';
@@ -26,6 +27,7 @@ export class VehicleView {
   private steering: THREE.Object3D | null = null;
   readonly materials: CarMaterials;
   private gauges: Gauges;
+  private facia: Facia | null = null;
   private shell = new THREE.Group();
   private outside: THREE.Object3D[] = [];
   /** Own shell: drawn from the seat, and from outside too when there is no donor. */
@@ -44,6 +46,8 @@ export class VehicleView {
   private turnBack = new THREE.Quaternion();
   /** The driver's eye in the model frame. */
   readonly seat = new THREE.Vector3(-0.36, 1.155, 0.33);
+  /** Seats, dash and wheel: the same ones from inside and through the windows. */
+  private cabin = new THREE.Group();
   /** Only for the driver: snow on the glass, mirrors. */
   readonly cockpit = new THREE.Group();
   private turn = 0;
@@ -60,21 +64,18 @@ export class VehicleView {
 
   constructor(private vehicle: Vehicle, private world: NightLights) {
     const s = vehicle.spec, mid = (s.axleRear - s.axleFront) / 2;
-    this.materials = carMaterials({ paint: s.paint, dirt: 0.45, snow: true, track: s.track / 2, base: 0, hub: s.wheel.radius }, world, (this.wear = new Wear(vehicle)));
+    this.materials = carMaterials({ paint: s.paint, dirt: 0.45, snow: true, track: s.track / 2, base: 0, hub: s.wheel.radius, leather: s.leather }, world, (this.wear = new Wear(vehicle)));
     // The model stands on the road, centred between the axles.
     this.shell.position.set(0, -s.comHeight, mid);
     this.screen = new Windscreen(s, world, this.materials.trim);
     this.inner.add(this.screen.blades);
     this.cockpit.add(this.screen.glass);
     wetGlass(this.materials.glass, world);
-    this.shell.add(this.inner, this.donorShell, this.cockpit);
+    this.shell.add(this.inner, this.cabin, this.donorShell, this.cockpit);
     this.group.add(this.shell, this.contact);
     this.contact.scale.set(s.body.width * 1.25, 1, s.body.length * 1.12);
     this.contact.position.z = mid;
     this.gauges = new Gauges(vehicle);
-    this.gauges.mesh.position.set(-0.36, 0.918, -0.276);
-    this.gauges.mesh.rotation.x = -0.18;
-    this.shell.add(this.gauges.mesh);
     this.eye.copy(this.seat).add(this.shell.position);
 
     for (let i = 0; i < 4; i++) {
@@ -92,7 +93,7 @@ export class VehicleView {
     ]);
     for (const n of ['body', 'cabin', 'glass', 'snow']) {
       const part = model.part(n, m);
-      this.inner.add(part);
+      (n === 'cabin' ? this.cabin : this.inner).add(part);
       if (n === 'glass') {
         this.outside.push(part);
         // From the seat the tint would double, but the drops on the side windows belong there.
@@ -102,9 +103,23 @@ export class VehicleView {
       // Without a downloaded body the roof of our own carries the loose snow.
       if (n === 'snow' && !donor) part.visible = false;
     }
+    // The model says where the drawn faces belong and how big they are.
+    const mount = (name: string, mesh: (w: number, h: number) => THREE.Mesh) => {
+      const at = model.parts.get(name), [w, h] = (at?.userData.size as number[] | undefined) ?? [];
+      if (!at || !h) return;
+      const face = mesh(w, h);
+      face.position.copy(at.position);
+      face.quaternion.copy(at.quaternion);
+      this.cabin.add(face);
+    };
+    mount('dials', (w, h) => {
+      this.gauges.mesh.scale.set(w, h, 1);
+      return this.gauges.mesh;
+    });
+    mount('facia', (w, h) => (this.facia = new Facia(w, h, (p) => this.world.patch(p))).mesh);
     this.inner.add(plates('036 WTR', PLATES, this.world));
     this.steering = model.part('steering', m);
-    this.shell.add(this.steering);
+    this.cabin.add(this.steering);
     this.donor = donor;
     const top = donor ? donor.top : this.ownTop();
     if (top) {
@@ -113,6 +128,7 @@ export class VehicleView {
     }
     this.screen.mirrorOn(donor?.pane ?? spec.screen);
     (donor ? this.donorShell : this.inner).add(this.screen.outer);
+    donor?.body.traverse((o) => void (/interior/i.test(o.name) && (o.visible = false)));
     if (donor) this.donorShell.add(donor.body, donor.glass, plates('036 WTR', donor.plates, this.world));
     this.wheels.forEach((g, i) => {
       const { side } = this.vehicle.wheels[i], w = model.part('wheel', wheelMaterials(m, i, 0.6, this.wear, this.world)), d = donor?.wheels[i] ?? null;
@@ -200,7 +216,8 @@ export class VehicleView {
     beam.uBeamPos.value.set(0, 0.62 - v.spec.comHeight, -v.spec.body.length / 2).applyQuaternion(this.group.quaternion).add(this.group.position);
     beam.uBeamDir.value.set(0, 0, -1).applyQuaternion(this.group.quaternion);
     beam.uBeamUp.value.set(0, 1, 0).applyQuaternion(this.group.quaternion);
-    this.gauges.update(on ? this.night : 0);
+    this.gauges.update(on ? this.night : 0, dt);
+    this.facia?.update(on ? this.night : 0);
   }
 
   /** Boxes around the body and each wheel, for the motion blur. */

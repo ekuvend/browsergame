@@ -9,6 +9,8 @@ import shapely
 from shape import (Shop, box, curve, front, grow, mirror_x, outline, poly_sdf, ring, side, smax, smin, table, top, union)
 import manifold3d as m3
 
+import cabin
+
 F, R = -1.35, 1.35           # axles
 WHEEL, ARCH, HUB = 0.314, 0.352, 0.316
 TRACK = 0.708                # half
@@ -89,7 +91,7 @@ def build(step=.012):
         return s.tag(made[d], m, s.source[made[d].original_id()][1])
     shell = skin(0, "paint")
     out8 = skin(.008, "trim")                         # rub strips and seals stand proud
-    hollow = s.field(lambda x, y, z: smax(smax(body(x, y, z) + .035, .34 - y, .04), np.maximum(-.66 - z, z - 1.50), .04), ext, step * 2, "interior")
+    hollow = s.field(lambda x, y, z: smax(smax(body(x, y, z) + .035, .272 + .07 * np.clip((z - .80) / .05, 0, 1) - y, .03), np.maximum(-.66 - z, z - 1.50), .04), ext, step * 2, "interior")
 
     cut = []
     # Panel gaps, 5 mm wide and 12 mm deep
@@ -118,7 +120,13 @@ def build(step=.012):
     seal = (both(lambda: side(DLO, .4, 1)) + front(grow(SCREEN, .016), -1.0, .12) + front(grow(BACKLIGHT, .016), .98, 1.8))
     inner = skin(-.006, "glass")
     glass = inner ^ panes
-    seals = (skin(.0025, "trim") ^ seal) - panes - skin(-.03, "gap", step * 1.4)
+    seals = (skin(.0025, "trim") ^ seal) - panes - skin(-.011, "gap", step * 1.4)
+    # Past the rubber the posts are clad: light above the sill, dark on it.
+    post = (skin(-.011, "liner") ^ seal) - skin(-.046, "liner", step * 1.4)
+    above, below = post.split_by_plane([0, 1, 0], .972)
+    above = above.as_original() - s.tag(panes, "liner")
+    below = below.as_original() - s.tag(panes, "interior")
+    clad = [s.tag(above, "liner", crease=50), s.tag(below, "interior", crease=50)]
 
     # Lamps
     lampz = -1.72
@@ -139,7 +147,8 @@ def build(step=.012):
     under = m3.Manifold.cube([3, .042, 5], True).translate([0, .182, 0])
     shell = (shell - s.tag(under, "gap")).simplify(7e-4)
 
-    parts = [shell, seals]
+    # One skin with the cladding: corners buried in each other would be shaded black.
+    parts = [shell + clad[0] + clad[1], seals]
     clear = skin(-.002, "lens")
     parts += [clear ^ lamps, skin(-.002, "amber") ^ blinkers]
     red, white = both(lambda: front(outline([(.40, .5), (.40, .822), (1, .812), (1, .5)]), 2.0, 2.5)), both(lambda: front(shapely.box(.475, .828, .612, .95), 2.0, 2.5))
@@ -191,77 +200,12 @@ def build(step=.012):
     parts.append(s.tag(box(.52, .112, .008, 0, .762, 2.262) + box(.52, .112, .012, 0, .415, -2.128), "plate"))
     lip = (skin(.006, "chrome2") ^ front(shapely.box(-.44, .855, .44, .885), 2.1, 2.4)) - skin(-.01, "gap", step * 1.4)
     parts.append(lip)
-    return s, parts, (inner ^ panes), [cabin_parts(s)]
+    return s, parts, (inner ^ panes), cabin.build(s)
 
 
 def _mirrored(s, a):
     mat, f, c = s.source[a.original_id()]
     return s.tag(a.mirror([1, 0, 0]), mat, None if f is None else (lambda x, y, z: f(-x, y, z)), c)
-
-
-def rounded(cx, cy, cz, hx, hy, hz, r, tilt=0.0):
-    ct, st = np.cos(tilt), np.sin(tilt)
-
-    def f(x, y, z):
-        y, z = y - cy, z - cz
-        y, z = y * ct + z * st, z * ct - y * st
-        qx, qy, qz = np.abs(x - cx) - hx + r, np.abs(y) - hy + r, np.abs(z) - hz + r
-        return np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2 + np.maximum(qz, 0) ** 2) + np.minimum(np.maximum(np.maximum(qx, qy), qz), 0) - r
-    return f
-
-
-def cabin_parts(s):
-    def seat(x0):
-        b = [rounded(x0, .50, .28, .255, .085, .26, .07, .12), rounded(x0, .80, .60, .245, .33, .075, .07, -.30), rounded(x0, 1.16, .725, .13, .085, .05, .045, -.2)]
-        return lambda x, y, z: smin(smin(b[0](x, y, z), b[1](x, y, z), .05), b[2](x, y, z), .01)
-    out = []
-    for x0 in (-.36, .36):
-        out.append(s.field(seat(x0), (x0 - .3, x0 + .3, .38, 1.28, 0, .85), .022, "seat", 1.5e-3))
-    bench = lambda x, y, z: smin(rounded(0, .52, 1.08, .62, .09, .26, .07, .1)(x, y, z), rounded(0, .80, 1.34, .62, .27, .08, .07, -.35)(x, y, z), .04)
-    out.append(s.field(bench, (-.65, .65, .4, 1.1, .75, 1.6), .025, "seat", 1.5e-3))
-    # Soft-edged mouldings: a top pad, a hood over the dials, a lower roll with the
-    # glove box, and a centre stack that leans to the driver.
-    pad = [rounded(0, .865, -.50, .705, .062, .225, .05, .05), rounded(0, .735, -.50, .70, .125, .185, .05), rounded(-.36, .922, -.335, .205, .068, .088, .028)]
-    lean = np.radians(8)
-
-    def dash(x, y, z):
-        d = smin(pad[0](x, y, z), pad[1](x, y, z), .018)
-        # A step under the top pad runs the whole width; the glove box has a thin seam.
-        d = smax(d, -rounded(.43, .815, -.300, .262, .010, .030, .006)(x, y, z), .006)
-        lid = np.maximum(np.abs(x - .44) - .215, np.abs(y - .705) - .070)
-        d = smax(d, -np.maximum(np.abs(lid) - .0035, np.abs(z + .310) - .012), .003)
-        d = smin(d, pad[2](x, y, z), .025)
-        return smax(d, -rounded(-.36, .918, -.245, .172, .054, .046, .006)(x, y, z), .004)  # the dials sit in here
-
-    def stack(x, y, z):
-        u, w = x * np.cos(lean) - z * np.sin(lean), x * np.sin(lean) + z * np.cos(lean)
-        d = rounded(.065, .745, -.325, .140, .190, .062, .022)(u, y, w)
-        return smin(d, rounded(0, .46, .10, .105, .12, .56, .05)(x, y, z), .05)
-    out.append(s.field(dash, (-.71, .71, .58, 1.0, -.74, -.24), .012, "interior", 6e-4))
-    out.append(s.field(stack, (-.2, .24, .32, .95, -.47, .68), .012, "interior", 6e-4))
-    holes_ = union([box(.10, .045, .01, sx + dx, .865, -.262) for sx, dx in ((.02, -.056), (.02, .056))] + [box(.115, .05, .012, sx * .60, .845, -.268) for sx in (-1, 1)])
-    out.append(s.tag(holes_, "gap"))
-    out.append(s.tag(union([box(.095, .004, .014, .02 + dx, .853 + .012 * i, -.260) for i in range(3) for dx in (-.056, .056)]), "trim"))
-    out.append(s.tag(box(.19, .055, .012, .02, .785, -.262), "gap"))
-    out.append(s.tag(union([m3.Manifold.cylinder(.014, .011, .010, 16).translate([.02 + dx, .785, -.262]) for dx in (-.08, .08)] + [m3.Manifold.cylinder(.014, .019, .017, 20).translate([.02 + dx, .705, -.262]) for dx in (-.075, 0, .075)]), "chrome2"))
-    # Long coupe doors: a soft panel, an arm rest with a pocket under it.
-    for k in (-1, 1):
-        panel = [rounded(k * .735, .62, .10, .020, .285, .74, .016), rounded(k * .700, .665, .05, .040, .032, .36, .026, -.10), rounded(k * .708, .43, .05, .028, .060, .40, .020)]
-        out.append(s.field(lambda x, y, z, q=panel: smin(smin(q[0](x, y, z), q[1](x, y, z), .03), q[2](x, y, z), .012),
-                           (*sorted((k * .655, k * .76)), .32, .92, -.65, .86), .014, "interior", 6e-4))
-        out.append(s.tag(box(.008, .022, .085, k * .712, .775, -.18), "chrome2"))
-    out.append(s.tag(m3.Manifold.cylinder(.11, .012, .009, 10).rotate([-90, 0, 0]).translate([0, .55, -.05]) + m3.Manifold.sphere(.026, 14).translate([0, .67, -.05]), "interior", crease=60))
-    return union(out)
-
-
-def steering_wheel(s):
-    """Around the origin, axis z."""
-    prof = m3.CrossSection.circle(.0155, 12).translate([.182, 0])
-    w = prof.revolve(40)
-    w += m3.Manifold.cylinder(.05, .075, .065, 24).translate([0, 0, -.045])
-    for a in (0, 90, 180, 270):
-        w += box(.115, .034, .016, .125, 0, -.012).rotate([0, 0, a + 0])
-    return s.tag(w, "interior", crease=60)
 
 
 def wheel(s, steel=False):

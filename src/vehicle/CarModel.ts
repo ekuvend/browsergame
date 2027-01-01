@@ -14,6 +14,8 @@ export interface Dress {
   track: number;
   base: number;
   hub: number;
+  /** Colour of the seats and the door panels. */
+  leather?: number;
   steering?: number;
 }
 
@@ -106,6 +108,13 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
   m.customProgramCacheKey = () => `car${m.type}${dirt > 0}${!!night}${prisms}${cover}${wheeled}${radius}`;
 }
 
+/** Materials inside the car, and how their skin feels: grains per metre, depth. */
+const CABIN = ['interior', 'seat', 'hard', 'hide', 'liner', 'carpet', 'mat', 'belt', 'print', 'red', 'lamp'];
+const GRAIN: Record<string, [number, number]> = { interior: [620, 0.2], seat: [480, 0.13], hide: [560, 0.14], hard: [900, 0.05], liner: [700, 0.3], carpet: [420, 0.75], mat: [520, 0.6], belt: [900, 0.3] };
+
+/** The same colour, darker. Carpet goes with the seats. */
+const shade = (c: number, k: number): number => new THREE.Color(c).multiplyScalar(k).getHex();
+
 export type CarMaterials = Record<string, THREE.MeshStandardMaterial>;
 
 export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMaterials {
@@ -116,7 +125,8 @@ export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMat
   const m: CarMaterials = {
     paint,
     trim: std(0x16181a, 0.72), gap: std(0x050506, 0.95), chrome: std(0xc9ced2, 0.18, 1), chrome2: std(0x3a3d40, 0.4, 0.5),
-    interior: std(0x46484c, 0.78), seat: std(0x44474c, 0.95), plate: std(0xe8e9e6, 0.5),
+    interior: std(0x2b2d2f, 0.7), seat: std(d.leather ?? 0x2c2d30, 0.5), hard: std(0x232527, 0.42), hide: std(0x17181a, 0.46), liner: std(0x8f9092, 0.97), carpet: std(d.leather ? shade(d.leather, 0.72) : 0x35363a, 1), mat: std(0x222326, 1),
+    belt: std(0x1a1b1d, 0.85), print: std(0xe8e8e2, 0.6), red: std(0xb01810, 0.4), lamp: std(0xd9dadb, 0.25), plate: std(0xe8e9e6, 0.5),
     headlight: std(0xe6eaee, 0.13, 0.75, { emissive: 0xfff1d6, emissiveIntensity: 0 }), bulb: std(0xdfe6ec, 0.1, 0.2, { emissive: 0xfff1d6, emissiveIntensity: 0 }),
     housing: std(0x5b6064, 0.35, 0.5),
     tail: lamp(0x7d0806, 0.18), amber: lamp(0xa83c04, 0.03), reverse: lamp(0xb9bec1),
@@ -128,21 +138,22 @@ export function carMaterials(d: Dress, night?: NightLights, wear?: Wear): CarMat
   const dirty: Record<string, number> = { paint: 1, trim: 1, chrome2: 0.6, tail: 0.6, reverse: 0.6, amber: 0.6, plate: 0.6 };
   for (const k of Object.keys(m)) if (k !== 'glass' && k !== 'lens') grime(m[k], { dirt: d.dirt * (dirty[k] ?? 0), night, prisms: k === 'tail' || k === 'amber' || k === 'reverse', wear });
   // Light that enters through the windows bounces around the cabin; the sky map alone leaves it black.
-  for (const k of ['interior', 'seat']) {
+  for (const k of CABIN) {
     // Dirt brings its own noise along.
+    const [fine, rough] = GRAIN[k] ?? [520, 0.05];
     const base_ = d.dirt * (dirty[k] ?? 0) > 0, base = m[k].onBeforeCompile, key = m[k].customProgramCacheKey();
     m[k].onBeforeCompile = (s, r) => {
       base(s, r);
-      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 3.2;')
+      s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 4.4;')
         // Grained plastic, woven cloth. Fades before it can flicker.
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          { float w_ = 1.0 - smoothstep(0.25, 0.9, length(fwidth(vSkin)) * ${k === 'seat' ? '420.0' : '520.0'});
-            vec3 q_ = vSkin * ${k === 'seat' ? 'vec3(420.0, 900.0, 420.0)' : '520.0'};
-            normal = normalize(normal + w_ * 0.16 * (vec3(gn(q_), gn(q_ + 31.0), gn(q_ + 67.0)) - 0.5)); }`)
+          { float w_ = 1.0 - smoothstep(0.25, 0.9, length(fwidth(vSkin)) * ${fine.toFixed(1)});
+            vec3 q_ = vSkin * ${fine.toFixed(1)};
+            normal = normalize(normal + w_ * ${rough.toFixed(2)} * (vec3(gn(q_), gn(q_ + 31.0), gn(q_ + 67.0)) - 0.5)${k === 'seat' ? '\n              + 0.11 * (vec3(gn(vSkin * 38.0), gn(vSkin * 38.0 + 9.0), gn(vSkin * 38.0 + 23.0)) - 0.5)' : ''}); }`)
         .replace('#include <common>', `#include <common>\nvarying vec3 vSkin;${base_ ? '' : NOISE_GLSL}`);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkin;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = position;');
     };
-    m[k].customProgramCacheKey = () => key + 'in';
+    m[k].customProgramCacheKey = () => `${key}in${fine}-${rough}`;
   }
   return m;
 }
@@ -196,7 +207,7 @@ export class CarModel {
     src?.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const kind = (mesh.material as THREE.Material).name, use = name === 'steering' && kind === 'interior' ? 'trim' : kind;
+      const kind = (mesh.material as THREE.Material).name, use = kind;
       const copy = new THREE.Mesh(mesh.geometry, materials[use] ?? materials.trim);
       const clear = kind === 'glass' || kind === 'lens';
       copy.castShadow = !clear && name !== 'cabin';
@@ -246,7 +257,7 @@ export function loadCar(url: string): Promise<CarModel> {
     const moulded = (o: THREE.Object3D | null): boolean => !!o && (/^(cabin|steering)/.test(o.name) || moulded(o.parent));
     f.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh && (mesh.material as THREE.Material).name === 'interior') mesh.geometry = moulded(mesh) ? mesh.geometry : smoothHeadliner(toCreasedNormals(mesh.geometry, 0.7));
+      if (mesh.isMesh && (mesh.material as THREE.Material).name === 'liner') mesh.geometry = moulded(mesh) ? mesh.geometry : smoothHeadliner(toCreasedNormals(mesh.geometry, 0.7));
     });
     return new CarModel(new Map(f.scene.children.map((c) => [c.name, c])));
   }));

@@ -11,6 +11,7 @@ export const M3: VehicleSpec = {
   ...E36,
   id: 'm3',
   name: 'BMW E36 M3',
+  leather: 0x9b7550,
   mass: 1490,
   body: { length: 4.433, width: 1.71, height: 1.335 },
   comHeight: 0.49,
