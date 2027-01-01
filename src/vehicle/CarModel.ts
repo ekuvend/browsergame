@@ -38,11 +38,12 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
   m.onBeforeCompile = (s) => {
     if (!dirt && !wheeled) return night?.patch(s);
     s.uniforms.dirt = { value: dirt };
+    if (cover) s.uniforms.uHeat = wear?.heat ?? { value: 0 };
     s.uniforms.uWear = wear?.body ?? { value: new THREE.Vector4() };
     if (wheeled) s.uniforms.uPacked = wear.tyres[wheel];
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCar; varying vec3 vFace;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = position; vFace = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCar; varying vec3 vFace; uniform float dirt; uniform vec4 uWear; ${wheeled ? 'uniform float uPacked;' : ''}${NOISE_GLSL}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCar; varying vec3 vFace; uniform float dirt; uniform vec4 uWear; ${wheeled ? 'uniform float uPacked;' : ''}${cover ? 'uniform float uHeat;' : ''}${NOISE_GLSL}`)
       .replace('#include <roughnessmap_fragment>', wheeled ? `#include <roughnessmap_fragment>
         float r_ = length(vCar.yz) / ${radius.toFixed(3)}, ang = atan(vCar.y, vCar.z);
         vec3 roll_ = vec3(vCar.x * 26.0, vCar.yz * 26.0);
@@ -73,7 +74,7 @@ export function grime(m: THREE.MeshStandardMaterial, { dirt, night, prisms = fal
         ${cover ? `float big = gn(vCar * vec3(2.1, 1.0, 1.7) + 7.0), flat_ = smoothstep(0.78, 0.94, normalize(vFace).y) * smoothstep(0.78, 0.9, vCar.y);
         float fine = 1.0 - smoothstep(0.3, 1.2, fwidth(vCar.x) * 60.0);
         // A crust on the bonnet that melts from the front over the warm engine. Roof and boot carry a real sheet (snowCover.ts).
-        float warm = smoothstep(-0.55, -1.75, vCar.z) * 0.62 + smoothstep(-0.6, -0.45, vCar.z) * 0.7;
+        float warm = smoothstep(-0.55, -1.75, vCar.z) * 0.62 * (0.55 + uHeat) + 0.3 * uHeat + smoothstep(-0.6, -0.45, vCar.z) * 0.7;
         float lies = flat_ * (0.56 - warm + 0.34 * big + 0.16 * gA + (gn(vCar * vec3(17.0, 9.0, 17.0)) - 0.5) * 0.10 + (gB - 0.5) * 0.05 * fine);
         float sheet = smoothstep(0.46, 0.58, lies), soft_ = smoothstep(0.46, 0.86, lies);
         snowy = max(snowy, sheet);

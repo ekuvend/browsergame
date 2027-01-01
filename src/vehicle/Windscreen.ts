@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SKY_GLSL, skyUniforms } from '../render/atmosphere';
 import { NIGHT_GLSL, type NightLights } from '../render/NightLights';
+import { Drops, paneUniforms, type Pane } from './Drops';
 import type { VehicleSpec } from './VehicleSpec';
 import { NOISE_GLSL } from './Wear';
 
@@ -19,13 +20,17 @@ export function screenZ(fit: number[], x: number, y: number): number {
 
 /**
  * Snow on the windscreen and the two blades that clear it. The glass is a
- * small grid of cells holding dry flakes and slush; whatever lands stays where
- * it fell until it melts or a blade takes it along.
+ * small grid of cells holding dry snow and slush that was thrown there; it stays
+ * where it fell until it melts or a blade takes it along. Falling flakes are
+ * followed one by one, see Drops.
  */
 export class Windscreen {
   /** Seen from the seat. */
-  readonly glass: THREE.Mesh;
+  readonly glass = new THREE.Group();
+  /** The same from outside, on the glass of a downloaded car. Empty until `mirrorOn`. */
+  readonly outer = new THREE.Group();
   readonly blades: THREE.Mesh;
+  readonly drops: Drops;
   mode = 0;
   private cells = new Float32Array(W * H * 2);
   private bytes = new Uint8Array(W * H * 2);
@@ -37,10 +42,13 @@ export class Windscreen {
   private running = false;
   private rest = 0;
   private slope: number;
+  private look: THREE.ShaderMaterial;
+  private second: { mesh: THREE.Mesh; pane: Pane } | null = null;
 
-  constructor(private spec: VehicleSpec, night: NightLights, blade: THREE.Material) {
+  constructor(private spec: VehicleSpec, private night: NightLights, private blade: THREE.Material) {
     const { fit, bottom, top, wide } = spec.screen, mid = (bottom + top) / 2;
     this.slope = Math.hypot(1, fit[1] + 2 * fit[2] * mid);
+    this.drops = new Drops((wide[0] + wide[1]) / 2, (top - bottom) * this.slope);
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k++) {
       const x = ((i + 0.5) / W - 0.5) * SPAN, s = ((j + 0.5) / H) * RISE;
       this.grip[k] = 0.55 + 0.9 * Math.random();
@@ -51,21 +59,7 @@ export class Windscreen {
     }
     this.map.magFilter = this.map.minFilter = THREE.LinearFilter;
 
-    const NX = 24, NY = 12, p: number[] = [], q: number[] = [], index: number[] = [];
-    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
-      const t = j / NY, x = ((i / NX) * 2 - 1) * (wide[0] + (wide[1] - wide[0]) * t), y = bottom + (top - bottom) * t;
-      p.push(x, y, screenZ(fit, x, y));
-      q.push(x, (y - bottom) * this.slope);
-      if (i < NX && j < NY) {
-        const a = j * (NX + 1) + i;
-        index.push(a, a + 1, a + NX + 1, a + 1, a + NX + 2, a + NX + 1);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('at', new THREE.Float32BufferAttribute(q, 2));
-    g.setIndex(index);
-    this.glass = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    this.look = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       uniforms: { ...skyUniforms, ...night.uniforms, tCells: { value: this.map } },
       vertexShader: 'attribute vec2 at; varying vec2 g; varying vec3 w; void main() { g = at; vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -93,21 +87,55 @@ export class Windscreen {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
-    this.glass.renderOrder = 7;
-    this.glass.frustumCulled = false;
-
-    const n = WIPERS.length * (12 + 1) * 24, bg = new THREE.BufferGeometry();
-    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    bg.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    bg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-    this.blades = new THREE.Mesh(bg, blade);
-    this.blades.frustumCulled = false;
+    });
+    this.glass.add(this.sheet(spec.screen), this.drops.mesh(paneUniforms(spec.screen, spec.screen, this.slope), night, false));
+    this.blades = this.bars();
     this.pose(REST);
+  }
+
+  /** Shows snow, drops and blades on another windscreen too. */
+  mirrorOn(pane: Pane): void {
+    this.second = { mesh: this.bars(), pane };
+    this.outer.clear();
+    this.outer.add(this.sheet(pane), this.drops.mesh(paneUniforms(this.spec.screen, pane, this.slope), this.night, true), this.second.mesh);
+    this.pose(REST);
+  }
+
+  private bars(): THREE.Mesh {
+    const n = WIPERS.length * (12 + 1) * 24, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    const mesh = new THREE.Mesh(g, this.blade);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  /** The glass as a surface for thrown snow. `at` is always in metres on our own glass. */
+  private sheet({ fit, bottom, top, wide }: Pane): THREE.Mesh {
+    const own = this.spec.screen, NX = 24, NY = 12, p: number[] = [], q: number[] = [], index: number[] = [];
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+      const t = j / NY, u = (i / NX) * 2 - 1, x = u * (wide[0] + (wide[1] - wide[0]) * t), y = bottom + (top - bottom) * t;
+      p.push(x, y + 0.002, screenZ(fit, x, y) - 0.001);
+      q.push(u * (own.wide[0] + (own.wide[1] - own.wide[0]) * t), (own.top - own.bottom) * t * this.slope);
+      if (i < NX && j < NY) {
+        const a = j * (NX + 1) + i;
+        index.push(a, a + 1, a + NX + 1, a + 1, a + NX + 2, a + NX + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('at', new THREE.Float32BufferAttribute(q, 2));
+    g.setIndex(index);
+    const mesh = new THREE.Mesh(g, this.look);
+    mesh.renderOrder = 7;
+    mesh.frustumCulled = false;
+    return mesh;
   }
 
   clear(): void {
     this.cells.fill(0);
+    this.drops.clear();
   }
 
   /** A lump hits the glass at model x, y. */
@@ -123,8 +151,9 @@ export class Windscreen {
     }
   }
 
-  /** `flakes`, `slush`: how fast they land, share of the glass per second. */
-  update(dt: number, flakes: number, slush: number, visible: boolean): void {
+  /** `flakes`, `slush`: how fast thrown snow lands, share of the glass per second. `fall`: falling flakes per second,
+   *  `air`: speed of the air over the glass, `aside`: how the car leans the water, m/s2. */
+  update(dt: number, flakes: number, slush: number, visible: boolean, fall = 0, air = 0, aside = 0): void {
     const c = this.cells, dry = Math.exp(-dt * 0.035), wet = Math.exp(-dt * 0.05);
     let sum = 0;
     for (let k = 0; k < W * H; k++) {
@@ -135,8 +164,16 @@ export class Windscreen {
       c[k * 2 + 1] = Math.min(1, b * wet + melt * 0.6 + slush * land);
       sum += c[k * 2] + c[k * 2 + 1] * 0.7;
     }
+    // Slush lets go of its water.
+    for (let n = Math.floor(dt * 240 + Math.random()); n > 0; n--) {
+      const i = Math.floor(Math.random() * W), j = Math.floor(Math.random() * H), k = j * W + i, b = c[k * 2 + 1];
+      if (Math.random() > b * 1.5 || b < 0.05) continue;
+      this.drops.add(((i + Math.random()) / W - 0.5) * SPAN, ((j + Math.random()) / H) * RISE, 0.6 + 1.4 * b * Math.random(), 1);
+      c[k * 2 + 1] = b * 0.7;
+    }
+    this.drops.update(dt, fall, air, aside);
     this.rest += dt;
-    const need = sum / (W * H);
+    const need = sum / (W * H) + this.drops.cover * 11;
     if (!this.running && dt > 0 && (this.mode === 1 || (this.mode === 0 && need > 0.10 && this.rest > (need > 0.22 ? 0 : 2.5)))) this.running = true;
     if (this.running) {
       const before = this.phase, hurry = this.mode === 1 || need > 0.3 ? 1.55 : 1;
@@ -154,9 +191,14 @@ export class Windscreen {
         c[k * 2] *= 0.03;
         c[k * 2 + 1] = c[k * 2 + 1] * 0.12 + 0.012 * this.grip[k];
       }
+      this.drops.wipe((x, s) => WIPERS.some((w) => {
+        const r = Math.hypot(x - w.x, s - w.s), t = Math.atan2(s - w.s, x - w.x);
+        return r > w.from && r < w.to && t > lo && t < hi;
+      }));
       this.pose(this.at(this.phase));
     }
     if (!visible) return;
+    this.drops.show();
     for (let k = 0; k < c.length; k++) this.bytes[k] = c[k] * 255;
     this.map.needsUpdate = true;
   }
@@ -167,12 +209,18 @@ export class Windscreen {
 
   /** Lays both blades and arms on the curved glass. */
   private pose(angle: number): void {
-    const { screen } = this.spec, pos = this.blades.geometry.getAttribute('position') as THREE.BufferAttribute, nor = this.blades.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    this.lay(this.blades, this.spec.screen, angle);
+    if (this.second) this.lay(this.second.mesh, this.second.pane, angle);
+  }
+
+  private lay(mesh: THREE.Mesh, screen: Pane, angle: number): void {
+    const own = this.spec.screen, wide = (screen.wide[0] + screen.wide[1]) / (own.wide[0] + own.wide[1]), high = (screen.top - screen.bottom) / (own.top - own.bottom) / this.slope;
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute, nor = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
     const up = new THREE.Vector3(0, Math.sqrt(1 - 1 / this.slope ** 2), -1 / this.slope), point = new THREE.Vector3();
     const c = Math.cos(angle), s = Math.sin(angle);
     let k = 0;
     const put = (w: (typeof WIPERS)[number], r: number, side: number, out: number) => {
-      const x = w.x + c * r - s * side, y = screen.bottom + (w.s + s * r + c * side) / this.slope;
+      const x = (w.x + c * r - s * side) * wide, y = screen.bottom + (w.s + s * r + c * side) * high;
       point.set(x, y, screenZ(screen.fit, x, y)).addScaledVector(up, out);
       pos.setXYZ(k, point.x, point.y, point.z);
       nor.setXYZ(k++, up.x, up.y, up.z);

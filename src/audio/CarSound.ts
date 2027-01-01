@@ -159,6 +159,11 @@ export class CarSound implements System {
     this.thump(Math.min(0.35, size * 4), 190, 2600, 0.06);
   }
 
+  /** A plate of snow lands. */
+  thud(size: number): void {
+    this.thump(Math.min(0.5, 0.12 + size * 0.3), 120, 900, 0.14);
+  }
+
   /** The nearest other cars: tyres and engine go by, with the pitch falling as they pass. */
   near(cars: Iterable<Passer>, ear: { matrixWorld: { elements: ArrayLike<number> } }): void {
     const c = this.ctx;

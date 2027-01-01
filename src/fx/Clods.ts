@@ -47,6 +47,13 @@ export class Clods {
     this.info.set([0, size, Math.random() * 6], n * 3);
   }
 
+  /** A plate of snow bursts: `volume` m3, moving with vx, vy, vz. */
+  burst(at: THREE.Vector3, go: THREE.Vector3, volume: number): void {
+    const n = Math.min(34, 8 + Math.round(volume * 4500)), r = () => Math.random() - 0.5, hard = Math.min(3, 1 + Math.abs(go.y) * 0.4);
+    for (let i = 0; i < n; i++)
+      this.throw(at.x + r() * 0.4, at.y + 0.04 + Math.random() * 0.05, at.z + r() * 0.4, go.x * (0.55 + 0.4 * Math.random()) + r() * hard, Math.random() * hard * 0.7, go.z * (0.55 + 0.4 * Math.random()) + r() * hard, 0.014 + Math.random() ** 2 * 0.06);
+  }
+
   update(dt: number): void {
     const v = this.vehicle, lv = v.body.linvel(), r = () => Math.random() - 0.5, fx = Math.sin(v.heading), fz = -Math.cos(v.heading);
     v.wheels.forEach((w, i) => {

@@ -16,6 +16,8 @@ import type { Sight } from '../render/Sight';
 import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
 import { loadSurfaces } from '../render/surfaces';
+import type { Eave } from '../fx/RoofFalls';
+import { EAVE_STRIDE } from './build/eaves';
 import type { SnowGround } from '../vehicle/snow';
 import { createStructureMaterials } from '../render/materials/structure';
 import type { BuiltChunk } from './build/chunk';
@@ -352,6 +354,18 @@ export class World implements System, SnowGround {
       }
     }
     return this.manifest.names[found];
+  }
+
+  /** Edges of steep roofs around a point. */
+  *eaves(x: number, z: number, reach: number): Iterable<Eave> {
+    for (const { data: d } of this.live.values()) {
+      if (this.distance(d.cx, d.cz, x, z) > reach) continue;
+      const ox = d.cx * this.size, oz = d.cz * this.size, e = d.eaves;
+      for (let i = 0; i < e.length; i += EAVE_STRIDE) {
+        if (Math.hypot((e[i] + e[i + 2]) / 2 + ox - x, (e[i + 1] + e[i + 3]) / 2 + oz - z) > reach + 30) continue;
+        yield { ax: e[i] + ox, az: e[i + 1] + oz, bx: e[i + 2] + ox, bz: e[i + 3] + oz, y: e[i + 4], nx: e[i + 5], nz: e[i + 6], steep: e[i + 7] };
+      }
+    }
   }
 
   /** Parked cars that slide after a hit. */

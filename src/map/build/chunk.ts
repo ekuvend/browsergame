@@ -1,6 +1,7 @@
 import { parseChunk, RawChunk, XY, type Manifest } from '../format';
 import { addBuildings } from './buildings';
 import { addShrubs } from './shrubs';
+import { findEaves } from './eaves';
 import { addMeasured } from './measured';
 import { buildMarks, type MarkData } from './marks';
 import { addCaps, buildLedges, type LedgeData } from './ledges';
@@ -41,6 +42,8 @@ export interface BuiltChunk {
   propStart: number[];
   /** Chimneys that smoke: x, y, z. */
   smoke: Float32Array<ArrayBuffer>;
+  /** Lower edges of steep roofs, see eaves.ts. */
+  eaves: Float32Array<ArrayBuffer>;
   /** Parked cars, see parked.ts. */
   cars: Float32Array<ArrayBuffer>;
   /** Where cars drive and people walk, see lanes.ts. */
@@ -105,7 +108,7 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
     cells: { solid: splitCells(houses, m.chunkSize), fence: splitCells(fences, m.chunkSize) }, tops: cover.build(ledges.ground, m.terrainCell),
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
-    smoke: new Float32Array(solid.smoke), solid: houses, fence: fences, collider: col.build(), ledges,
+    smoke: new Float32Array(solid.smoke), eaves: findEaves(houses), solid: houses, fence: fences, collider: col.build(), ledges,
     ...plants, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
   };
 }
@@ -116,6 +119,6 @@ export function transferables(c: BuiltChunk): ArrayBuffer[] {
   const ground = c.ledges.ground === c.heights ? [] : [c.ledges.ground.buffer];
   return [...ground, c.ledges.cap.buffer, c.ledges.normal.buffer, c.ledges.walls.buffer, c.cells.solid.buffer, c.cells.fence.buffer, c.tops.buffer, c.heights.buffer, c.mask.buffer, c.relief.buffer, c.detailTiles.buffer,
     c.marks.position.buffer, c.marks.stripe.buffer, c.marks.look.buffer, c.marks.index.buffer, ...mesh(c.solid), ...mesh(c.fence), c.collider.vertices.buffer,
-    c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
+    c.collider.indices.buffer, c.props.buffer, c.smoke.buffer, c.eaves.buffer, c.cars.buffer, c.ways.xy.buffer, c.ways.start.buffer, c.ways.name.buffer, c.ways.width.buffer,
     c.lanes.points.buffer, c.lanes.start.buffer, c.lanes.info.buffer, c.lanes.walkPoints.buffer, c.lanes.walkStart.buffer, c.lanes.arrows.buffer, c.lanes.zebras.buffer];
 }

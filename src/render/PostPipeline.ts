@@ -119,6 +119,11 @@ export class PostPipeline {
     this.moving.add(this.movers.mesh);
   }
 
+  /** The last picture before blur and bloom; still there while the next one is drawn. */
+  get last(): THREE.Texture {
+    return this.lit.texture;
+  }
+
   private resize(): void {
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     if (s.equals(this.size)) return;

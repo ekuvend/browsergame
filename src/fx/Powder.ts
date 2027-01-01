@@ -4,7 +4,6 @@ import { NIGHT_GLSL, type NightLights } from '../render/NightLights';
 import type { SunShadows } from '../render/SunShadows';
 import type { Driver } from '../traffic/Traffic';
 import type { Vehicle } from '../vehicle/Vehicle';
-import type { Wear } from '../vehicle/Wear';
 import { PUFF_GLSL, WIND } from './puff';
 
 /** Sources that can throw snow in one frame. */
@@ -114,7 +113,7 @@ export class Powder {
   private one = new THREE.Vector3(1, 1, 1);
   private place = new THREE.Vector3();
 
-  constructor(private vehicle: Vehicle, private wear: Wear, private side: number, air: THREE.IUniform, night: NightLights, private shadows: SunShadows) {
+  constructor(private vehicle: Vehicle, private side: number, air: THREE.IUniform, night: NightLights, private shadows: SunShadows) {
     const s = vehicle.spec, v4 = () => Array.from({ length: SOURCES }, () => new THREE.Vector4());
     this.targets = [0, 1].map(() => new THREE.WebGLRenderTarget(side, side, { count: 2, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }));
     this.box.half.set(s.body.width / 2, 0.42, s.body.length / 2);
@@ -160,8 +159,13 @@ export class Powder {
     this.alive = Math.max(this.alive, life * 1.5);
   }
 
-  /** Where snow comes loose now. */
-  update(dt: number, drivers: Iterable<Driver>, snowfall: number): void {
+  /** One cloud at once: `count` grains. */
+  puff(at: THREE.Vector3, go: THREE.Vector3, count: number): void {
+    this.source(30, 1, count * Math.min(1.6, this.side / 128), at.x, at.y + 0.08, at.z, 0.6, go.x * 0.5, 0.5, go.z * 0.5, 2.2, 0.05, 1.3);
+  }
+
+  /** Where snow comes loose now. `roof`: m3 per second the wind takes off the car. */
+  update(dt: number, drivers: Iterable<Driver>, snowfall: number, roof = 0): void {
     if (dt <= 0) return;
     const v = this.vehicle, lv = v.body.linvel(), fx = Math.sin(v.heading), fz = -Math.cos(v.heading), scale = Math.min(1.6, this.side / 128);
     v.wheels.forEach((w, i) => {
@@ -183,10 +187,9 @@ export class Powder {
       }
     }
     // Snow on the roof blows off as the car gets faster.
-    const load = this.wear.body.value.y, gale = Math.max(0, Math.abs(v.speed) - 7) / 20;
-    if (load > 0.1 && gale > 0) {
-      const p = v.position, top = 1.38 - v.spec.comHeight, back = 0.9;
-      this.source(13, dt, load * gale * 260 * scale, p.x - fx * back, p.y + top, p.z - fz * back, 1.1, lv.x * 0.7, 0.5, lv.z * 0.7, 1.2, 0.03, 0.9);
+    if (roof > 1e-6) {
+      const p = v.position, top = 1.40 - v.spec.comHeight, back = 0.7;
+      this.source(13, dt, Math.min(roof * 2.2e5, 420) * scale, p.x - fx * back, p.y + top, p.z - fz * back, 1.1, lv.x * 0.7, 0.5, lv.z * 0.7, 1.2, 0.03, 0.9);
     }
     // Ground drift: a little powder creeps over the road with the wind.
     const r = () => Math.random() - 0.5, p = v.position, ahead = 7 + Math.abs(v.speed) * 0.6;

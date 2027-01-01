@@ -6,6 +6,7 @@ import type { Quality } from '../config/quality';
 import { Bench } from '../debug/Bench';
 import { DebugPanel } from '../debug/DebugPanel';
 import { Clods } from '../fx/Clods';
+import { RoofFalls } from '../fx/RoofFalls';
 import { Powder } from '../fx/Powder';
 import { TyreTracks } from '../fx/TyreTracks';
 import { Vapour } from '../fx/Vapour';
@@ -26,6 +27,7 @@ import { Hud } from '../ui/Hud';
 import { M3 } from '../vehicle/specs/m3';
 import { Vehicle } from '../vehicle/Vehicle';
 import { VehicleView } from '../vehicle/VehicleView';
+import { behind } from '../vehicle/Drops';
 import { WIPE_MODES } from '../vehicle/Windscreen';
 import { EventBus } from './EventBus';
 import { Loop, type System } from './Loop';
@@ -65,6 +67,7 @@ export class Game {
   private slope = new THREE.Vector3();
   private plane = new THREE.Vector4();
   private powder!: Powder;
+  private falls!: RoofFalls;
   private shinyTimer = 0;
   private map!: TownMap;
   private spawn = 0;
@@ -99,20 +102,56 @@ export class Game {
       view.screen.splat(x, y, size);
       this.sound.tick(size);
     };
+    const burst = (at: THREE.Vector3, go: THREE.Vector3, volume: number) => {
+      clods.burst(at, go, volume);
+      this.powder.puff(at, go, 40 + volume * 9000);
+      this.world.snow.land(at.x, at.z, volume * 0.8, 0.3);
+    };
+    const ear = (at: THREE.Vector3) => Math.min(1, 9 / Math.max(1, at.distanceTo(this.camera.position)));
+    this.falls = new RoofFalls({
+      eaves: (x, z, r) => this.world.eaves(x, z, r), ground: this.world.height, dust: (at, go) => this.powder.puff(at, go, 22),
+      land: (at, go, volume, first) => {
+        burst(at, go, volume);
+        if (first || Math.random() < 0.3) this.sound.thud(1.4 * ear(at));
+      },
+      onCar: (at, go, volume) => {
+        if (!view.caught(at, volume)) return false;
+        clods.burst(at, go, volume * 0.3);
+        this.powder.puff(at, go, 60);
+        this.sound.thud(1.6);
+        return true;
+      },
+    }, this.world.night);
+    this.scene.add(this.falls.mesh);
+    if (view.roof) {
+      view.roof.onBreak = (at, go, volume) => {
+        burst(at, go, volume);
+        this.sound.thud(volume * 220 * ear(at));
+      };
+      view.roof.onGlass = (x, y, dt) => Math.random() < dt * 22 && view.screen.splat(x + Math.random() * 0.24 - 0.12, y + Math.random() * 0.1 - 0.05, 0.07);
+      this.scene.add(view.roof.inAir);
+    }
     this.rear = new RearView(M3, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
     view.cockpit.add(this.rear.group);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
     const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night, this.world.noise, baseUrl));
     this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
-    this.powder = new Powder(this.vehicle, view.wear, this.quality.powder, env.air, this.world.night, env.shadows);
+    this.powder = new Powder(this.vehicle, this.quality.powder, env.air, this.world.night, env.shadows);
     this.vapour = new Vapour(this.vehicle, env.air, this.world.night);
     this.scene.add(view.group, this.vapour.mesh, this.tracks.mesh, this.powder.points, clods.mesh);
     const { paint, chrome, rim, headlight, glass } = view.materials;
     env.polish([paint, chrome, rim, headlight, glass]);
     if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post, env.shadows, this.world.night, this.world.noise);
-    this.post?.mirror?.hidden.push(env.flakes, this.powder.points, clods.mesh);
+    behind.uBehindOn.value = this.post ? 1 : 0;
+    behind.tBehind.value = this.post?.last ?? null;
+    this.post?.mirror?.hidden.push(env.flakes, this.powder.points, clods.mesh, this.falls.mesh);
     this.sound = new CarSound(this.vehicle, () => this.loop.paused);
-    this.events.on('impact', ({ speed }) => this.sound.impact(speed));
+    this.events.on('impact', ({ speed }) => {
+      this.sound.impact(speed);
+      view.knock(speed);
+      // A knock against a house shakes its roof.
+      if (speed > 2.5) this.falls.drop(this.vehicle.position.x, this.vehicle.position.z, 7, true);
+    });
     const act = (a: Action) => this.act(a), pad = new Pad(act);
     this.device = new AnyDevice([new Keyboard(window, act), pad]);
     window.addEventListener('gamepadconnected', (e) => this.hud.pad(e.gamepad.mapping === 'standard'));
@@ -132,10 +171,11 @@ export class Game {
         view.setInside(this.chase.inside);
         this.sound.inside = this.chase.inside;
         view.update(dt, alpha);
-        view.weather(this.loop.paused ? 0 : dt, env.now.snowfall);
+        view.weather(this.loop.paused ? 0 : dt, env.now.snowfall, this.world.height);
         this.tracks.update();
         const run = this.loop.paused ? 0 : dt;
-        this.powder.update(run, this.town.traffic.drivers, env.now.snowfall);
+        this.powder.update(run, this.town.traffic.drivers, env.now.snowfall, view.roof?.blown ?? 0);
+        this.falls.update(run, this.vehicle.position.x, this.vehicle.position.z);
         clods.update(run);
         this.vapour.update(run, this.town.traffic.drivers, this.town.people.walkers);
         this.world.look(this.camera, dt);
@@ -331,6 +371,7 @@ export class Game {
       this.chase.snap();
       this.view.clean();
       this.vapour.clear();
+      this.falls.clear();
       this.town.reset();
       this.pendingSpawn = null;
       this.loop.paused = false;

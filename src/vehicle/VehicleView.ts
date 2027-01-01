@@ -4,7 +4,10 @@ import { loadDonor, type DonorCar } from './DonorCar';
 import type { NightLights } from '../render/NightLights';
 import { Gauges } from './Gauges';
 import type { Vehicle } from './Vehicle';
+import { RoofSnow } from './RoofSnow';
+import { CarTop, type Skin } from './snowCover';
 import { Wear } from './Wear';
+import { wet, wetGlass } from './wetGlass';
 import { Windscreen } from './Windscreen';
 
 const SOFT = /* glsl */ `varying vec2 u; uniform float strength;
@@ -32,11 +35,17 @@ export class VehicleView {
   private spinning: { own: THREE.Object3D; donor: THREE.Object3D | null }[] = [];
   readonly wear: Wear;
   readonly screen: Windscreen;
+  /** Null until the car is loaded. */
+  roof: RoofSnow | null = null;
+  private knocked = 0;
+  private felt = new THREE.Vector3();
+  private lastGo = new THREE.Vector3();
+  private go = new THREE.Vector3();
+  private turnBack = new THREE.Quaternion();
   /** The driver's eye in the model frame. */
   readonly seat = new THREE.Vector3(-0.36, 1.155, 0.33);
   /** Only for the driver: snow on the glass, mirrors. */
   readonly cockpit = new THREE.Group();
-  private inside = false;
   private turn = 0;
   private half = new THREE.Vector3();
   private middle = new THREE.Vector3();
@@ -57,6 +66,7 @@ export class VehicleView {
     this.screen = new Windscreen(s, world, this.materials.trim);
     this.inner.add(this.screen.blades);
     this.cockpit.add(this.screen.glass);
+    wetGlass(this.materials.glass, world);
     this.shell.add(this.inner, this.donorShell, this.cockpit);
     this.group.add(this.shell, this.contact);
     this.contact.scale.set(s.body.width * 1.25, 1, s.body.length * 1.12);
@@ -83,12 +93,26 @@ export class VehicleView {
     for (const n of ['body', 'cabin', 'glass', 'snow']) {
       const part = model.part(n, m);
       this.inner.add(part);
-      if (n === 'glass') this.outside.push(part);
+      if (n === 'glass') {
+        this.outside.push(part);
+        // From the seat the tint would double, but the drops on the side windows belong there.
+        const drops = model.part('glass', { ...m, glass: wetGlass(m.glass.clone(), this.world, true) });
+        this.cockpit.add(drops);
+      }
+      // Without a downloaded body the roof of our own carries the loose snow.
+      if (n === 'snow' && !donor) part.visible = false;
     }
     this.inner.add(plates('036 WTR', PLATES, this.world));
     this.steering = model.part('steering', m);
     this.shell.add(this.steering);
     this.donor = donor;
+    const top = donor ? donor.top : this.ownTop();
+    if (top) {
+      this.roof = new RoofSnow(top, m.snow);
+      this.shell.add(this.roof.onCar);
+    }
+    this.screen.mirrorOn(donor?.pane ?? spec.screen);
+    (donor ? this.donorShell : this.inner).add(this.screen.outer);
     if (donor) this.donorShell.add(donor.body, donor.glass, plates('036 WTR', donor.plates, this.world));
     this.wheels.forEach((g, i) => {
       const { side } = this.vehicle.wheels[i], w = model.part('wheel', wheelMaterials(m, i, 0.6, this.wear, this.world)), d = donor?.wheels[i] ?? null;
@@ -103,11 +127,27 @@ export class VehicleView {
     this.setInside(false);
   }
 
+  /** Our own shell from above. */
+  private ownTop(): CarTop | null {
+    const skins: Skin[] = [];
+    this.inner.updateMatrixWorld(true);
+    const back = this.inner.matrixWorld.clone().invert(), v = new THREE.Vector3();
+    this.inner.traverse((o) => {
+      const mesh = o as THREE.Mesh, p = mesh.isMesh ? mesh.geometry.getAttribute('position') : null;
+      if (!p || mesh === this.screen.blades || mesh.material === this.materials.snow) return;
+      const position = new Float32Array(p.count * 3), index = mesh.geometry.index?.array ?? Uint32Array.from({ length: p.count }, (_, i) => i);
+      for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(back).toArray(position, i * 3);
+      skins.push({ position, index, holds: mesh.material === this.materials.paint });
+    });
+    return CarTop.of(skins, -0.5);
+  }
+
   /** From the driver's seat the tint would double and the soft shadow show through the floor.
    *  The own cabin has the finished dials and trim, so the seat view always uses it. */
   setInside(inside: boolean): void {
     const own = inside || !this.donor;
-    this.inside = this.cockpit.visible = inside;
+    this.cockpit.visible = inside;
+    this.screen.outer.visible = !inside;
     this.outside.forEach((o) => (o.visible = !inside));
     this.inner.visible = own;
     this.donorShell.visible = !own;
@@ -171,14 +211,40 @@ export class VehicleView {
     for (const g of this.wheels) add(g, g.matrixWorld, this.half.set(0.15, wheel.radius + 0.01, wheel.radius + 0.01), this.middle.set(0, 0, 0));
   }
 
-  /** Snow the car collects. dt = 0 while the game is paused. */
-  weather(dt: number, snowfall: number): void {
-    this.wear.update(dt, snowfall);
-    this.screen.update(dt, this.wear.landing.x, this.wear.landing.y, this.inside);
+  /** A lump of snow falls; true when the car caught it. */
+  caught(at: THREE.Vector3, volume: number): boolean {
+    return !!this.roof?.catch(at, this.shell.matrixWorld, volume);
+  }
+
+  /** Something hit the car, m/s lost. Shakes snow off the roof. */
+  knock(speed: number): void {
+    this.knocked = Math.max(this.knocked, speed);
+  }
+
+  /** Snow the car collects, and loses. dt = 0 while the game is paused. */
+  weather(dt: number, snowfall: number, ground: (x: number, z: number) => number): void {
+    const v = this.vehicle, w = this.wear;
+    w.update(dt, snowfall);
+    const lv = v.body.linvel(), back = this.turnBack.copy(v.rotation).invert(), felt = this.felt;
+    this.go.set(lv.x, lv.y, lv.z);
+    if (dt > 0) {
+      // What loose things in the car feel: gravity, and the car pulling away under them.
+      felt.subVectors(this.lastGo, this.go).divideScalar(Math.max(dt, 1 / 240)).clampLength(0, 18);
+      felt.y -= 9.81;
+      felt.applyQuaternion(back);
+      this.lastGo.copy(this.go);
+      wet.uWet.value.set(w.wet, Math.abs(v.speed));
+      this.shell.updateWorldMatrix(true, false);
+      this.roof?.update(Math.min(dt, 0.05), { snowfall, speed: v.speed, felt, knock: this.knocked, pose: this.shell.matrixWorld, velocity: this.go, ground });
+      this.knocked = 0;
+    }
+    this.screen.update(dt, w.landing.x, w.landing.y, true, w.flakes, v.speed, dt > 0 ? felt.x : 0);
   }
 
   clean(): void {
     this.wear.clear();
     this.screen.clear();
+    this.roof?.reset();
+    this.lastGo.set(0, 0, 0);
   }
 }

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { NightLights } from '../render/NightLights';
 import { grime, type CarMaterials } from './CarModel';
-import { snowCover } from './snowCover';
+import type { Pane } from './Drops';
+import { CarTop } from './snowCover';
 import type { Wear } from './Wear';
 
 /** Lamp parts of a downloaded model, each with its own switch. */
@@ -19,6 +20,10 @@ export interface DonorCar {
   base: number;
   lamps: DonorLamps;
   plates: [number, number][];
+  /** The car from above, for the snow on it. */
+  top: CarTop | null;
+  /** Shape of its windscreen; null when it could not be told. */
+  pane: Pane | null;
 }
 
 interface Batch { material: THREE.Material; position: number[]; normal: number[]; uv: number[]; color: number[]; index: number[]; kind: string }
@@ -38,6 +43,29 @@ function kindOf(mesh: string, material: string): string {
   if (/^wheel_tire/.test(material)) return 'tyre';
   if (/^wheel_rim/.test(material)) return 'rim';
   return material;
+}
+
+/** Least squares: the windscreen of a car as the curve `screenZ` uses. */
+function paneOf(b: Batch | undefined): Pane | null {
+  const rows: number[][] = [];
+  for (let i = 0; b && i < b.position.length; i += 3) {
+    const [x, y, z] = b.position.slice(i, i + 3), n = b.normal.slice(i, i + 3);
+    if (Math.abs(n[2]) > 0.3 && Math.abs(n[1]) > 0.3 && z < 0 && Math.abs(x) < 0.8) rows.push([1, y, y * y, x * x, x * x * y, z, x]);
+  }
+  if (rows.length < 12) return null;
+  const m = Array.from({ length: 5 }, (_, i) => Array.from({ length: 6 }, (_, j) => rows.reduce((s, r) => s + r[i] * r[j], 0) + (i === j ? 1e-7 : 0)));
+  for (let i = 0; i < 5; i++) {
+    let p = i;
+    for (let r = i + 1; r < 5; r++) if (Math.abs(m[r][i]) > Math.abs(m[p][i])) p = r;
+    [m[i], m[p]] = [m[p], m[i]];
+    for (let r = 0; r < 5; r++) if (r !== i) {
+      const f = m[r][i] / m[i][i];
+      for (let c = i; c < 6; c++) m[r][c] -= f * m[i][c];
+    }
+  }
+  const ys = rows.map((r) => r[1]), bottom = Math.min(...ys), top = Math.max(...ys), side = (lo: number, hi: number) => Math.max(...rows.filter((r) => r[1] >= lo && r[1] <= hi).map((r) => Math.abs(r[6])));
+  const third = (top - bottom) / 3;
+  return { fit: m.map((r, i) => r[5] / r[i]), bottom: bottom + 0.012, top: top - 0.012, wide: [side(bottom, bottom + third) - 0.015, side(top - third, top) - 0.015] };
 }
 
 /** Adds one mesh to a batch, in car space. */
@@ -175,16 +203,11 @@ export async function loadDonor(url: string, own: CarMaterials, radius: number, 
   };
 
   const out: DonorCar = {
-    body: new THREE.Group(), glass: new THREE.Group(), wheels: [], track, base, lamps,
+    body: new THREE.Group(), glass: new THREE.Group(), wheels: [], track, base, lamps, pane: paneOf(body.get('glass')),
+    top: CarTop.of([...body.values()].filter((b) => !/Glow/.test(b.kind)).map((b) => ({ position: b.position, index: b.index, holds: b.kind === 'paint' })), -0.5),
     plates: [[front.isEmpty() ? 0.42 : front.min.y - origin.y + 0.235, front.min.z - origin.z - 0.012], [plateAt.y, plateAt.z + 0.006]],
   };
   for (const b of body.values()) (b.kind === 'glass' ? out.glass : out.body).add(meshOf(b, materialFor(b)));
-  const sheet = snowCover([...body.values()].filter((b) => !/Glow/.test(b.kind)).map((b) => ({ position: b.position, index: b.index, holds: b.kind === 'paint' })), -0.5);
-  if (sheet) {
-    const snow = new THREE.Mesh(sheet, own.snow);
-    snow.castShadow = snow.receiveShadow = true;
-    out.body.add(snow);
-  }
   wheels.forEach((set, i) => {
     const g = new THREE.Group();
     for (const b of set.values()) {

@@ -13,14 +13,21 @@ export class Wear {
   readonly tyres = [0, 1, 2, 3].map(() => ({ value: 0 }));
   /** Powder on the tail, powder on the flanks, slush on the nose, shine of wet rubber. */
   readonly body = { value: new THREE.Vector4() };
-  /** What lands on the windscreen: dry flakes and slush, share of the glass per second. */
+  /** Snow thrown onto the windscreen: dry and slush, share of the glass per second. */
   readonly landing = new THREE.Vector2();
+  /** Falling flakes that hit the windscreen, per second. */
+  flakes = 0;
+  /** Water on the other windows, 0..1. */
+  wet = 0;
+  /** 0 a cold engine .. 1 warm: the bonnet melts free. */
+  readonly heat = { value: 0 };
 
   constructor(private vehicle: Vehicle) {}
 
   clear(): void {
     this.tyres.forEach((t) => (t.value = 0));
     this.body.value.set(0, 0, 0, 0);
+    this.flakes = this.wet = this.heat.value = 0;
   }
 
   update(dt: number, snowfall: number): void {
@@ -47,7 +54,11 @@ export class Wear {
 
     // Powder from the slide and slush from the nose reach the glass.
     const drift = side * clamp01(speed / 6), plough = clamp01(v.snow?.shoved ?? 0);
-    this.landing.set(snowfall * (0.014 + 0.05 * run) + drift * 0.6 + plough * 0.8, wet * run * 0.05 + plough * 0.45 + drift * 0.1);
+    // At speed the glass meets far more flakes than fall on it.
+    this.flakes = snowfall * (34 + 110 * run);
+    this.wet = clamp01(this.wet + dt * (snowfall * 0.11 + drift * 0.3 - 0.008 - 0.03 * this.wet));
+    this.heat.value = clamp01(this.heat.value + dt / 260);
+    this.landing.set(drift * 0.6 + plough * 0.8, wet * run * 0.05 + plough * 0.45 + drift * 0.1);
   }
 }
 

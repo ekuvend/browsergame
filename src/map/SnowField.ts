@@ -220,6 +220,15 @@ export class SnowField {
     }
   }
 
+  /** Loose snow that falls on a spot of some width, m3. */
+  land(x: number, z: number, volume: number, wide: number): void {
+    const n = Math.max(1, Math.ceil(wide / CELL)) ** 2 * 2;
+    for (let i = 0; i < n; i++) {
+      const a = this.random() * 6.283, r = Math.sqrt(this.random()) * wide;
+      this.drop(x + Math.cos(a) * r, z + Math.sin(a) * r, volume / AREA / n, 1.15);
+    }
+  }
+
   private random(): number {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
     return this.seed / 4294967296;
