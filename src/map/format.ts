@@ -74,7 +74,7 @@ export async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
 }
 
 /** Kinds of props the game adds itself, after those in the map files. */
-export const OWN_PROPS = ['mast', 'shelter', 'bench', 'bin'];
+export const OWN_PROPS = ['mast', 'shelter', 'bench', 'bin', 'bush'];
 
 export function withOwnProps(m: Manifest): Manifest {
   return { ...m, propKinds: [...m.propKinds, ...OWN_PROPS] };

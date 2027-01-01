@@ -10,6 +10,7 @@ import { PoleColliders } from '../physics/PoleColliders';
 import { DetailGrids } from '../render/GroundDetail';
 import type { GroundShared } from '../render/materials/ground';
 import { createPaintMaterial } from '../render/materials/paint';
+import { Forest, type Grove, type PlantKind } from '../foliage/Forest';
 import { createSmokeMaterial } from '../fx/ChimneySmoke';
 import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
@@ -60,6 +61,7 @@ export class World implements System, SnowGround {
   private shared: ViewShared;
   private poles: PoleColliders;
   private parked: ParkedCars;
+  readonly forest: Forest;
   readonly fleet: FleetCar[];
   private focus = new THREE.Vector3();
   private size: number;
@@ -72,17 +74,19 @@ export class World implements System, SnowGround {
     this.available = new Set(manifest.chunks.map(([x, z]) => key(x, z)));
     this.loader = new ChunkLoader(manifest, baseUrl, quality.maskSize);
     this.snow = new SnowField(quality.snowField, this.snowBase);
-    const noise = createNoiseTexture(), detail = new DetailGrids(quality.detail);
+    const noise = createNoiseTexture(), detail = new DetailGrids(quality.detail, quality.grass);
     this.ground = {
       uNoise: { value: noise }, uSnow: { value: this.snow.texture },
       uSnowAt: { value: new THREE.Vector3(0, 0, 1 / this.snow.span) },
       uFade: { value: new THREE.Vector2(detail.reach * 0.7, detail.reach) },
+      uGrassEnd: { value: quality.detail[Math.max(0, quality.grass.length - 1)][0] },
     };
     this.shared = {
       manifest, detail, ground: this.ground, richGround: quality.richGround, anisotropy: quality.anisotropy, props: createPropAssets(this.clock, !!quality.post, this.night), night: this.night,
       materials: { ...createStructureMaterials(noise, !!quality.post, this.night), paint: createPaintMaterial(noise, this.night), smoke: createSmokeMaterial() },
       topology: new TerrainTopology(manifest.chunkSize / manifest.terrainCell, manifest.terrainCell),
     };
+    this.forest = new Forest(scene, noise, !!quality.post, this.night, quality.plants);
     this.poles = new PoleColliders(physics.world);
     this.parked = new ParkedCars((this.fleet = fleet), this.night, scene, physics.world, quality.parked);
   }
@@ -158,6 +162,7 @@ export class World implements System, SnowGround {
     this.night.update(dt, x, z, this.lamps);
     this.parked.follow();
     this.parked.update(x, z, this.lots());
+    this.forest.update(this.clock.value, this.focus, this.groves());
     this.poles.update(x, z, this.polesNear);
   }
 
@@ -191,6 +196,7 @@ export class World implements System, SnowGround {
     const view = new ChunkView(data, this.shared);
     this.scene.add(view.group);
     this.night.touch();
+    this.forest.touch();
     this.parked.touch();
     this.streets.add(k, data.cx * this.size, data.cz * this.size, data.lanes, signalSpots(data, this.manifest, data.cx * this.size, data.cz * this.size));
     this.live.set(k, { data, view, collider: null, surface: new SurfaceSampler(data.mask, data.maskSize, this.size, data.relief) });
@@ -291,6 +297,17 @@ export class World implements System, SnowGround {
 
   private *lots() {
     for (const { data: d } of this.live.values()) yield { x: d.cx * this.size, z: d.cz * this.size, cars: d.cars };
+  }
+
+  private *groves(): Iterable<Grove> {
+    const { x, z } = this.focus;
+    for (const { data: d } of this.live.values()) {
+      if (this.distance(d.cx, d.cz, x, z) > 130) continue;
+      for (const kind of ['tree', 'conifer', 'bush'] as PlantKind[]) {
+        const k = this.manifest.propKinds.indexOf(kind);
+        if (k >= 0) yield { x: d.cx * this.size, z: d.cz * this.size, kind, props: d.props, from: d.propStart[k], to: d.propStart[k + 1] };
+      }
+    }
   }
 
   private lamps = (each: (l: LampSpot) => void): void => {

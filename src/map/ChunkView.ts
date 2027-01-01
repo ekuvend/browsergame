@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGrassMaterial } from '../foliage/Grass';
 import type { PropAsset } from '../assets/props';
 import { DetailGrids, GROUND_ORDER, GroundDetail } from '../render/GroundDetail';
 import { smokeMesh } from '../fx/ChimneySmoke';
@@ -149,6 +150,7 @@ export class ChunkView {
   private relief: THREE.DataTexture;
   private grid: THREE.DataTexture | null = null;
   private raised: THREE.Material | null = null;
+  private grass: THREE.Material | null = null;
   private detail: GroundDetail | null = null;
   /** Own index with holes for the fine tiles, while there are any. */
   private holed: THREE.BufferAttribute | null = null;
@@ -199,6 +201,7 @@ export class ChunkView {
         // Signals keep their phase (1 or 2 hundredths) where trees keep size.
         if (asset.phased) mesh.setColorAt(i - from, c.setRGB(scale > 0.015 ? 1 : 0, 0, 0));
       }
+      if (asset.shadow) mesh.customDepthMaterial = asset.shadow;
       mesh.computeBoundingSphere();
       this.props.push({ mesh, asset });
       this.group.add(mesh);
@@ -220,7 +223,8 @@ export class ChunkView {
     if (!this.detail) {
       this.grid ??= gridTexture(this.chunk.heights, m);
       this.raised ??= this.material(true);
-      this.detail = new GroundDetail(detail, this.chunk.detailTiles, size, this.raised, this.terrain.geometry.boundingSphere!, this.group);
+      if (detail.grass.length) this.grass ??= createGrassMaterial({ mask: this.mask, relief: this.relief, grid: this.grid }, this.shared.ground, this.chunk.maskSize, size, this.shared.night);
+      this.detail = new GroundDetail(detail, this.chunk.detailTiles, size, this.raised, this.grass, this.terrain.geometry.boundingSphere!, this.group);
     }
     const tiles = this.detail.update(x, z);
     if (!tiles) return;
@@ -282,6 +286,7 @@ export class ChunkView {
     this.terrain.geometry.dispose();
     this.terrain.material.dispose();
     this.raised?.dispose();
+    this.grass?.dispose();
     this.mask.dispose();
     this.relief.dispose();
     this.grid?.dispose();

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { skyUniforms } from '../render/atmosphere';
 import type { NightLights } from '../render/NightLights';
+import { plantCards, type PlantKind } from '../foliage/Forest';
+import { cardMaterial } from '../foliage/material';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** One mesh per prop kind, shared by every chunk and drawn instanced. */
@@ -12,6 +14,8 @@ export interface PropAsset {
   /** Not drawn past this distance, metres. */
   range: number;
   castShadow: boolean;
+  /** Own material for the shadow, where the shape is cut out. */
+  shadow?: THREE.Material;
   /** Scale differs per instance (trees). */
   sized?: boolean;
   /** Scale holds a signal phase instead. */
@@ -29,97 +33,6 @@ function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: number) =>
   paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
-
-/** Bare winter tree drawn once to a canvas by recursive branching. */
-function bareTreeTexture(): THREE.Texture {
-  const s = 512, canvas = document.createElement('canvas');
-  canvas.width = canvas.height = s;
-  const g = canvas.getContext('2d')!;
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const branch = (x: number, y: number, a: number, len: number, w: number): void => {
-    const x1 = x + Math.cos(a) * len, y1 = y + Math.sin(a) * len;
-    g.lineCap = 'round';
-    g.strokeStyle = '#5a4f4a';
-    g.lineWidth = Math.max(w, 1.7);
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke();
-    if (w < 9) { // snow on top of thin branches
-      g.strokeStyle = 'rgba(226,234,244,0.85)';
-      g.lineWidth = Math.max(w * 0.45, 0.8);
-      g.beginPath(); g.moveTo(x, y - w * 0.4); g.lineTo(x1, y1 - w * 0.4); g.stroke();
-    }
-    if (len < 14) return;
-    // Branches near the ground bend up, high ones may hang.
-    if (y1 > s - 175 && a > 0) return;
-    const kids = w > 8 ? 3 : 2 + (rnd() > 0.8 ? 1 : 0);
-    for (let i = 0; i < kids; i++) {
-      const spread = (i - (kids - 1) / 2) * 0.62 + (rnd() - 0.5) * 0.4;
-      branch(x1, y1, a + spread, (w > 14 ? 82 : len) * (0.7 + rnd() * 0.16), w * 0.62);
-    }
-  };
-  // Town trees are pruned: no branch below 3 m, so cars pass under them.
-  branch(s / 2, s, -Math.PI / 2, 150, 15);
-  return cutout(g, s, s, [120, 112, 110]);
-}
-
-/** Spruce with snow on its boughs, painted bough by bough from the top. */
-function spruceTexture(): THREE.Texture {
-  const w = 512, h = 1024, canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const g = canvas.getContext('2d')!;
-  let seed = 23;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  g.lineCap = 'round';
-  g.strokeStyle = '#3b312a'; g.lineWidth = 13;
-  g.beginPath(); g.moveTo(w / 2, h); g.lineTo(w / 2, 60); g.stroke();
-  // Low boughs first, so the upper ones lie on top.
-  for (let y = h - 90; y > 14; y -= 5.5 + (y / h) * 4) {
-    const reach = 10 + ((y - 14) / h) ** 0.9 * 236;
-    for (const side of [-1, 1]) {
-      const len = reach * (0.62 + 0.42 * rnd()), sag = len * (0.20 + 0.18 * rnd()), y0 = y - 6, tone = 26 + rnd() * 26;
-      const at = (t: number) => [w / 2 + side * len * t, y0 + sag * t * (1.5 - 0.5 * t)];
-      for (let t = 0.04; t < 1; t += 5.5 / len) {
-        const [x, by] = at(t), hang = (9 + 20 * rnd()) * (1 - t * 0.55);
-        g.strokeStyle = `rgb(${tone * 0.8 + rnd() * 10},${tone * 1.15 + rnd() * 14},${tone * 0.9 + rnd() * 8})`;
-        g.lineWidth = 3.2;
-        g.beginPath(); g.moveTo(x, by); g.lineTo(x + side * (4 + 7 * rnd()), by + hang); g.stroke();
-      }
-      if (rnd() < 0.8) {
-        const from = 0.1 + 0.3 * rnd(), to = 0.6 + 0.4 * rnd();
-        g.strokeStyle = `rgba(226,233,242,${0.75 + 0.25 * rnd()})`;
-        g.lineWidth = 3 + 5 * rnd();
-        g.beginPath();
-        for (let t = from; t <= to; t += 0.1) { const [x, by] = at(t); if (t === from) g.moveTo(x, by - 1); else g.lineTo(x, by - 1); }
-        g.stroke();
-      }
-    }
-  }
-  return cutout(g, w, h, [52, 66, 58]);
-}
-
-/** Canvas to a cut-out texture. Clear texels get `bleed`, so mipmaps do not darken. */
-function cutout(g: CanvasRenderingContext2D, w: number, h: number, bleed: [number, number, number]): THREE.Texture {
-  const px = g.getImageData(0, 0, w, h).data;
-  for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 8) px.set([...bleed, 0], i);
-  const t = new THREE.DataTexture(px, w, h);
-  t.flipY = true;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-function crossedCards(size: number, height: number, count = 2): THREE.BufferGeometry {
-  const cards = Array.from({ length: count }, (_, i) => (i * Math.PI) / count).map((r) => new THREE.PlaneGeometry(size, height).translate(0, height / 2 - 0.1, 0).rotateY(r));
-  const g = mergeGeometries(cards);
-  // Light the cards like a soft volume, not like two boards.
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-  return g;
-}
 
 /** Lamps of a signal head, as a vertex number the shader can switch. */
 const LAMP = { red: 1, amber: 2, green: 3, stop: 4, walk: 5 };
@@ -203,14 +116,8 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
       'totalEmissiveRadiance += step(1.99, vColor.r + vColor.g) * step(vColor.b, 0.7) * vec3(1.0, 0.74, 0.44) * uNight * 7.0;');
     night.patch(s);
   };
-  const bare = matt({ map: bareTreeTexture(), alphaTest: 0.28, side: THREE.DoubleSide }, rich);
-  bare.onBeforeCompile = (s) => night.patch(s);
-  bare.customProgramCacheKey = () => 'bare';
   const signals = signalMaterial(clock, rich, night);
 
-  const spruce = matt({ map: spruceTexture(), alphaTest: 0.35, side: THREE.DoubleSide }, rich);
-  spruce.onBeforeCompile = (s) => night.patch(s);
-  spruce.customProgramCacheKey = () => 'bare';
   // Lamps and stops look along +x, toward the road.
   const lamp = mergeGeometries([
     paint(new THREE.CylinderGeometry(0.06, 0.1, 8, 6, 1, true).translate(0, 4, 0), 0x565b60),
@@ -251,10 +158,15 @@ export function createPropAssets(clock: { value: number }, rich: boolean, night:
   const walk = mergeGeometries([
     pole(0.05, 0.05, 2.9), ...head(0, 2.15, 0.14, ['stop', 'walk']), metal(new THREE.BoxGeometry(0.1, 0.18, 0.09).translate(0, 1.05, 0.07), 0xd8a51c),
   ]);
+  const plant = (kind: PlantKind) => {
+    const { look, shadow } = cardMaterial(kind, rich, night);
+    return { geometry: plantCards(kind), material: look, shadow, castShadow: true, sized: true };
+  };
   const sign = { material: signals, range: 300, phased: true };
   return {
-    tree: { geometry: crossedCards(10.5, 10.5), material: bare, radius: 0.22, range: 900, castShadow: true, sized: true },
-    conifer: { geometry: crossedCards(5, 10, 3), material: spruce, radius: 0.24, range: 1200, castShadow: true, sized: true },
+    tree: { ...plant('tree'), radius: 0.22, range: 900 },
+    conifer: { ...plant('conifer'), radius: 0.24, range: 1200 },
+    bush: { ...plant('bush'), radius: 0, range: 190, castShadow: false },
     lamp: { geometry: lamp, material: lampMat, radius: 0.11, range: 420, castShadow: true },
     lamp_low: { geometry: low, material: lampMat, radius: 0.08, range: 300, castShadow: true },
     signal: { ...sign, geometry: signal, radius: 0.08, castShadow: false },

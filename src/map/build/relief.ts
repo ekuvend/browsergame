@@ -162,8 +162,10 @@ export function buildRelief(raw: RawChunk, m: Manifest, size: number, { road, pa
       // Lots and squares are cleared right up to the lane.
       if (pave) high *= 1 - 0.75 * smooth(-0.5, 0.5, pave[k]) * smooth(0.8, 2, -side_);
       const wx = ox + x, wz = oz + z;
-      const slow = lumps(wx / 9, wz / 9) * 0.6 + lumps(wx / 3.7, wz / 3.7) * 0.4, lump = lumps(wx / 1.9, wz / 1.9);
-      data[o] = Math.min(255, Math.round(high * (0.45 + 0.95 * slow) * (0.8 + 0.4 * lump) * BANK_SCALE));
+      // Each layer lies at its own angle, or its squares cut teeth into the crest of a slanted street.
+      const slow = lumps((wx * 0.87 + wz * 0.5) / 9, (wz * 0.87 - wx * 0.5) / 9) * 0.6 + lumps((wx * 0.95 - wz * 0.31) / 4.9, (wz * 0.95 + wx * 0.31) / 4.9) * 0.4;
+      const lump = (lumps((wx * 0.78 + wz * 0.63) / 2.6, (wz * 0.78 - wx * 0.63) / 2.6) + lumps((wx * 0.64 - wz * 0.77) / 3.1, (wz * 0.64 + wx * 0.77) / 3.1)) / 2;
+      data[o] = Math.min(255, Math.round(high * (0.45 + 0.95 * slow) * (0.86 + 0.28 * lump) * BANK_SCALE));
     }
 
   for (let k = 0; k < count; k++) {

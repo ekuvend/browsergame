@@ -74,6 +74,7 @@ export class Game {
   async start(baseUrl: string): Promise<void> {
     this.physics = await PhysicsWorld.create();
     this.world = await World.load(`${baseUrl}world/`, this.scene, this.physics, this.quality);
+    this.world.forest.bake(this.renderer);
     this.hud = new Hud(this.ui, this.world.manifest.attribution);
     this.hud.loading('Clearing the snow…');
 

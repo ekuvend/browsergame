@@ -14,6 +14,8 @@ export interface GroundShared {
   uSnowAt: { value: THREE.Vector3 };
   /** where raised detail starts to fade, and where it is gone */
   uFade: { value: THREE.Vector2 };
+  /** Grass is gone past this, metres. */
+  uGrassEnd: { value: number };
 }
 
 export interface GroundTextures {
@@ -27,7 +29,7 @@ const f = (v: number) => v.toFixed(4);
 
 /** Height of kerbs and banks. The CPU twin is SurfaceSampler.shape. */
 const RELIEF_GLSL = /* glsl */ `
-  uniform sampler2D uMask; uniform sampler2D uRelief; uniform vec2 uMaskScale; uniform vec2 uFade;
+  uniform sampler2D uMask; uniform sampler2D uRelief; uniform vec2 uMaskScale; uniform vec2 uFade; uniform float uGrassEnd;
   ${SNOW_FIELD_GLSL}
   ${BANK_GLSL}
   ${ICE_GLSL}
@@ -40,6 +42,19 @@ const RELIEF_GLSL = /* glsl */ `
   /** Loose snow below the grid surface. m = mask, q = relief. */
   float looseAt(float road, vec4 m, vec4 q, vec2 world) {
     return looseDepth(road, (m.g * 255.0 - 128.0) / ${SDF_SCALE.toFixed(1)}, (q.a * 255.0 - 128.0) / ${WALK_SCALE.toFixed(1)}, q.b * ${f(255 / LANE_SCALE)}, m.a, m.a > 0.588 ? lakeSnow(world) : iceNoise(world * 1.3));
+  }`;
+
+/** What the vertex shader of a fine tile knows about the ground under it. */
+export const RAISED_GLSL = (chunkSize: number) => /* glsl */ `
+  attribute vec4 tile; uniform highp sampler2D uGrid; ${RELIEF_GLSL}
+  vec3 gGrid;
+  /** Same two triangles per cell as the coarse mesh and the physics. */
+  vec3 gridAt(vec2 p) {
+    vec2 g = p / 4.0; ivec2 i = ivec2(min(floor(g), vec2(${chunkSize / 4 - 1}.0))); vec2 a = g - vec2(i);
+    vec3 b = texelFetch(uGrid, i + ivec2(1, 0), 0).xyz, d = texelFetch(uGrid, i + ivec2(0, 1), 0).xyz;
+    if (a.x + a.y < 1.0) { vec3 o = texelFetch(uGrid, i, 0).xyz; return o + a.x * (b - o) + a.y * (d - o); }
+    vec3 e = texelFetch(uGrid, i + ivec2(1, 1), 0).xyz;
+    return e + (1.0 - a.x) * (d - e) + (1.0 - a.y) * (b - e);
   }`;
 
 /** Whole ground of a chunk: snow, roads, kerbs, banks, lots, rails, lake ice.
@@ -57,16 +72,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec2 vLocal; varying vec2 vGround;
-        ${raised ? `attribute vec4 tile; uniform highp sampler2D uGrid; ${RELIEF_GLSL}
-        vec3 gGrid;
-        /** Same two triangles per cell as the coarse mesh and the physics. */
-        vec3 gridAt(vec2 p) {
-          vec2 g = p / 4.0; ivec2 i = ivec2(min(floor(g), vec2(${chunkSize / 4 - 1}.0))); vec2 a = g - vec2(i);
-          vec3 b = texelFetch(uGrid, i + ivec2(1, 0), 0).xyz, d = texelFetch(uGrid, i + ivec2(0, 1), 0).xyz;
-          if (a.x + a.y < 1.0) { vec3 o = texelFetch(uGrid, i, 0).xyz; return o + a.x * (b - o) + a.y * (d - o); }
-          vec3 e = texelFetch(uGrid, i + ivec2(1, 1), 0).xyz;
-          return e + (1.0 - a.x) * (d - e) + (1.0 - a.y) * (b - e);
-        }` : ''}`)
+        ${raised ? RAISED_GLSL(chunkSize) : ''}`)
       .replace('#include <beginnormal_vertex>', raised ? `
         vec2 tp = position.xz * tile.z + tile.xy;
         gGrid = gridAt(tp);

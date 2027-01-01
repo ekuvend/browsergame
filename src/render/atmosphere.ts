@@ -48,7 +48,7 @@ export const SKIES: Sky[] = [
     photo: [0, 0], tint: [1, 1, 1], clouds: 1, night: 0.12, exposure: 1.25, haze: 0.9, mist: 0.0042, snowfall: 1,
     shade: [0.96, 1.0, 1.06], light: [1.0, 1.0, 1.0], colour: 0.92, contrast: 1.04 },
   { name: 'Morning', sunHeight: 6, sunBearing: 138, sun: [1, 0.52, 0.3], sunPower: 2.6, horizon: [0.44, 0.34, 0.39], zenith: [0.09, 0.17, 0.36], town: [0.01, 0.006, 0.004],
-    photo: [0, 1], tint: [1.05, 1.2, 1.15], clouds: 0.3, night: 0.25, exposure: 1.6, haze: 0.75, mist: 0.0060, snowfall: 0.12,
+    photo: [0, 1], tint: [1.15, 1.25, 1.04], clouds: 0.3, night: 0.25, exposure: 1.6, haze: 0.75, mist: 0.0060, snowfall: 0.12,
     shade: [0.93, 0.98, 1.12], light: [1.06, 0.995, 0.92], colour: 1.08, contrast: 1.05 },
 ];
 

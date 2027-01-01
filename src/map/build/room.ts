@@ -46,6 +46,8 @@ export class Room {
   /** Metres inside the carriageway, paving, raised pavement. Negative = outside. */
   road(x: number, z: number): number { return (this.read(this.ground.mask, x, z, 0) - 128) / SDF_SCALE; }
   pave(x: number, z: number): number { return (this.read(this.ground.mask, x, z, 1) - 128) / SDF_SCALE; }
+  /** Open water under ice. */
+  lake(x: number, z: number): boolean { return this.read(this.ground.mask, x, z, 3) > 150; }
   walk(x: number, z: number): number { return (this.read(this.ground.relief, x, z, 3) - 128) / WALK_SCALE; }
   /** Height of ploughed snow. */
   bank(x: number, z: number): number { return bankProfile(this.read(this.ground.relief, x, z, 0) / BANK_SCALE, -this.road(x, z)); }

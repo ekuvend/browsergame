@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { grassPatch } from '../foliage/Grass';
 import { TILE } from '../map/build/relief';
 
 /** [reach in metres, cells per tile side], nearest first. */
@@ -33,8 +34,12 @@ function tileGrid(cells: number): { position: THREE.BufferAttribute; index: THRE
 export class DetailGrids {
   readonly grids: ReturnType<typeof tileGrid>[];
 
-  constructor(readonly levels: DetailLevels) {
+  /** Grass per level, nearest first. */
+  readonly grass: ReturnType<typeof grassPatch>[];
+
+  constructor(readonly levels: DetailLevels, tufts: readonly number[] = []) {
     this.grids = levels.map(([, cells]) => tileGrid(cells));
+    this.grass = tufts.map(grassPatch);
   }
 
   get reach(): number {
@@ -46,11 +51,12 @@ export class DetailGrids {
  *  banks and ruts; the plain 4 m mesh leaves a hole where they are. */
 export class GroundDetail {
   private meshes: THREE.Mesh<THREE.InstancedBufferGeometry>[];
+  private grass: THREE.Mesh<THREE.InstancedBufferGeometry>[] = [];
   /** Level + 1 per tile, 0 = plain ground. */
   private state: Uint8Array;
   private side: number;
 
-  constructor(private grids: DetailGrids, private tiles: Uint8Array, chunkSize: number, material: THREE.Material,
+  constructor(private grids: DetailGrids, private tiles: Uint8Array, chunkSize: number, material: THREE.Material, grass: THREE.Material | null,
               sphere: THREE.Sphere, parent: THREE.Group) {
     this.side = chunkSize / TILE;
     this.state = new Uint8Array(tiles.length);
@@ -70,6 +76,21 @@ export class GroundDetail {
       mesh.matrixAutoUpdate = false;
       return mesh;
     });
+    if (grass)
+      this.grass = grids.grass.map(({ index, attributes }, l) => {
+        const g = new THREE.InstancedBufferGeometry();
+        for (const [name, a] of Object.entries(attributes)) g.setAttribute(name, a);
+        g.setIndex(index);
+        g.setAttribute('tile', this.meshes[l].geometry.getAttribute('tile'));
+        g.boundingSphere = sphere;
+        const mesh = new THREE.Mesh(g, grass);
+        mesh.receiveShadow = true;
+        mesh.visible = false;
+        parent.add(mesh);
+        mesh.updateMatrixWorld(true);
+        mesh.matrixAutoUpdate = false;
+        return mesh;
+      });
   }
 
   /** x, z chunk-local. Returns the new tile state if it changed. */
@@ -96,6 +117,10 @@ export class GroundDetail {
       });
       mesh.geometry.instanceCount = i;
       mesh.visible = i > 0;
+      if (this.grass[l]) {
+        this.grass[l].geometry.instanceCount = i;
+        this.grass[l].visible = i > 0;
+      }
       at.clearUpdateRanges();
       at.addUpdateRange(0, Math.max(i, 1) * 4);
       at.needsUpdate = true;
@@ -104,10 +129,12 @@ export class GroundDetail {
   }
 
   dispose(): void {
-    for (const m of this.meshes) {
+    for (const m of [...this.grass, ...this.meshes]) {
       m.removeFromParent();
       // The grid buffers are shared: detach them first.
       m.geometry.deleteAttribute('position');
+      m.geometry.deleteAttribute('root');
+      m.geometry.deleteAttribute('twist');
       m.geometry.setIndex(null);
       m.geometry.dispose();
     }

@@ -1,5 +1,6 @@
 import { parseChunk, RawChunk, XY, type Manifest } from '../format';
 import { addBuildings } from './buildings';
+import { addShrubs } from './shrubs';
 import { addMeasured } from './measured';
 import { buildMarks, type MarkData } from './marks';
 import { buildMask } from './mask';
@@ -84,13 +85,14 @@ export function buildChunk(data: ArrayBuffer, m: Manifest, maskSize: number): Bu
   const { mask, fields } = buildMask(raw, m, maskSize);
   const relief = buildRelief(raw, m, maskSize, fields);
   const collider = col.build(), room = new Room(m, { mask, relief: relief.data, size: maskSize, heights, walls: collider.vertices, props: buildProps(raw, m, []).props });
-  const props = buildProps(raw, m, [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)]);
+  const placed = [...addTramWires(raw, m, room, solid), ...addFurniture(raw, m, room)];
   const cars = parkCars(raw, m, room);
+  const plants = buildProps(raw, m, [...placed, ...addShrubs(m, room, raw.cx, raw.cz)]);
   return {
     cx: raw.cx, cz: raw.cz, heights, cars,
     mask, maskSize, relief: relief.data, detailTiles: relief.tiles, marks: buildMarks(raw, m, heights),
     smoke: new Float32Array(solid.smoke), solid: solid.build(), fence: fence.build(), collider,
-    ...props, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
+    ...plants, ways: buildWays(raw), lanes: buildLanes(raw, m, room, cars),
   };
 }
 
