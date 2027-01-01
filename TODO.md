@@ -13,12 +13,11 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
 - [ ] Signals: match real phases and the 111 junction approaches without room for a pole
 - [ ] Aegna island, and the roads just outside the town border
-- [ ] Stone walls of the Laagna tee canal; now they are snow slopes
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
 - [ ] Better own figures for people. The fallback is plain
 - [ ] Trams on their real lines (the open data has tracks and stops, no line numbers)
-- [ ] People: stops, doors, dogs, bags
+- [ ] Zebras: let people prefer them to crossing anywhere
 
 ## Testing
 
@@ -37,6 +36,10 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Upright walls and rock faces from the 1 m ground model (tests, pictures of Laagna tee and Toompea; all streets still drivable)
+- [x] People at bus and tram stops who get in and out; people keep apart; dogs and shopping bags (tests, pictures)
+- [x] Turn signals and hazard lights on other cars, shown before a lane change (tests, picture)
+- [x] Traffic: no turning back in a junction, no overlapping carriageways, junctions kept clear (tests, 30 runs of 5 minutes)
 - [x] Overtaking: drivers change lanes round slow cars and buses, and move back to the right
 - [x] Lanes follow the turn arrows painted on the road, where the photo shows them
 - [x] Cars see the corners of others that stand across their way (up to 240 clipped moments in a five-minute run, now 0 to 2)
@@ -102,14 +105,13 @@ A task moves to Completed only after a test or a look at the running game.
 - E36 body is cut by script from measured outlines. It is close, not a scan. No badges, on purpose
 - Wall materials after a neighbour are guesses: 13 334 houses. Two in three houses have no mapped floor count
 - Rooms behind windows show on medium and high only
-- Two traffic cars may touch now and then, about one pair in 5 minutes with 40 cars
 - Traffic follows lane counts by rule, so some junctions have fewer lanes than real
 - People may cross anywhere up to 19 m wide, not only at zebras
 - Dust over a wet road showed faint stripes before the reflections were rewritten; not checked again
 - The seat view uses our own cabin, not the one of the downloaded M3
 - Snow on the glass is drawn only from the seat
 - Which car stands where, shelters, benches, chimneys, balconies and masts are placed by rule, not surveyed
-- Ground is drawn on a 4 m grid: retaining walls and steep cuts are softer than real
+- Ground is drawn on a 4 m grid. Walls of 2.4 m and more stand upright; lower ones are snow slopes. All have the same stone
 - Two thirds of road widths are class defaults
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
 - 21 wall corners still have ground above the stated level (worst 4 m)
@@ -120,9 +122,9 @@ A task moves to Completed only after a test or a look at the running game.
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
 - Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
 - Trams wander over the network; they do not follow real lines. Sidings and depots are left out
-- Cars still brush a corner now and then in tight junctions: 2 moments in 40 simulated minutes (8 test runs)
+- Cars may brush a corner in tight junctions: 2 of 30 simulated runs of 5 minutes, one or two moments each. It was 6 of 18 before
+- Walls of narrow pits and stairwells (Harju hill, Komandandi) have short gaps, filled with snow
 - Turn arrows are known for 867 places only; elsewhere the lane rule is right lane right, left lane left
-- No turn signals on other cars
 - Trains do not run; railway crossings are only drawn
 
 ## Research

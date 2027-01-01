@@ -193,6 +193,32 @@ to every other is kept. `Trams.ts` moves three stiff parts on bogies along them,
   only runs beside the track lean away instead.
 - `tests/trams.test.ts` runs six minutes of town from several seeds and allows no touch at all. Try new seeds after a change.
 
+### Walls in a height field
+
+A grid of 4 m turns a wall into a slope. `tools/map/twb/cliffs.py` finds walls in the 1 m ground model (nearly all of the
+height lies within two cells, and the ground stays high behind) and cuts them into the grid:
+
+- `height` is the upper surface, `low_at`/`low_z` lowers the corners behind a wall to its foot. The lowered grid is what
+  is drawn and driven on.
+- `cap` closes the top with the upper surface, clipped along the wall. `face` is the wall, `shut` the side of a wall's end.
+- `Ledge` (`src/map/build/ledges.ts`) tells the height at a point; `World.height` asks it. `gridHeight` does not know walls.
+- No walls through houses, streets or along water, and none where two would share a cell.
+
+### Stops, dogs and bags
+
+`People` fills a stop once when it comes near, lets those who wait walk to an open door (`Town.doors`), and lets others
+out. Stops on islands and squares belong to the nearest pavement. `Dogs` follows owners; `tools/folk/dog.py` makes the model and
+writes into its vertex colours what moves. Bags hang where the shader swings the hand.
+
+### Who may enter a junction
+
+A driver books its way through a junction (`Traffic.booked`) and two ways that touch are never booked at once.
+Three rules keep that from locking up: no booking behind a red light, none when the far side is full, and a driver
+stuck before the junction gives its booking back. After 16 s of waiting a driver goes anyway, so a jam always ends.
+
+Carriageways come from single map lines with a width. Two lines of a divided road may be closer together than they are
+wide; `separate()` in `LaneGraph.ts` then shares the gap between them by width.
+
 ## Performance rules
 
 - Heavy work goes in the worker; the main thread attaches one chunk per frame.

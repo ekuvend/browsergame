@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Stone walls and rock faces stand upright where the 1 m ground model shows them: the Laagna tee canal, bastions, limestone cliffs, ramps
+- People wait at bus and tram stops, get in when the doors open, and others get out. Nobody walks through another
+- Dogs on a leash, shopping bags
+- Other cars show where they turn, pull out or stop, and flash both sides after a crash
+- Drivers signal before they change lanes, leave a junction clear when they could not get out of it, and hold no junction while they wait at a red light
+- Fixed: cars jumped up to 3 m when they changed lanes in a bend, and turned on the spot at two slip roads
+- Fixed: opposite sides of some divided streets lay on top of each other, so cars met head-on
+- Tram: clean dark skirt under the nose
 - Trams on the real tracks and at the real stops, with lights, bell and motor sound. They have right of way: cars wait
 - Drivers change lanes to pass slow cars and buses, and obey painted turn arrows
 - Fixed: cars clipped each other's corners in tight junctions. The old test ran one lucky seed; it now runs three and allows none
