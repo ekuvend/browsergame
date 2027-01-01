@@ -41,8 +41,16 @@ function cap(p: Float32Array): THREE.BufferGeometry {
   const box = new THREE.Box3(), v = new THREE.Vector3();
   for (let i = 0; i < p.length; i += 3) if (p[i + 1] > 0.945) box.expandByPoint(v.set(p[i], p[i + 1], p[i + 2]));
   const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-  const g = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.52).toNonIndexed().scale(s.x * 0.5 + 0.007, 0.064, s.z * 0.5 + 0.007).translate(c.x, 0.951, c.z - 0.002);
-  const rim = new THREE.CylinderGeometry(1, 1, 0.02, 12, 1, true).toNonIndexed().scale(s.x * 0.5 + 0.011, 1, s.z * 0.5 + 0.011).translate(c.x, 0.953, c.z - 0.002);
+  const g = new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, Math.PI * 0.52).toNonIndexed().scale(s.x * 0.5 + 0.007, 0.066, s.z * 0.5 + 0.007).translate(c.x, 0.951, c.z - 0.002);
+  // A soft cap slouches back; a helmet does not.
+  const q = g.getAttribute('position');
+  for (let i = 0; i < q.count; i++) {
+    const up = Math.max(0, (q.getY(i) - 0.965) / 0.052);
+    q.setXYZ(i, c.x + (q.getX(i) - c.x) * (1 - 0.12 * up), q.getY(i) + 0.006 * up, q.getZ(i) - 0.014 * up);
+  }
+  g.computeVertexNormals();
+ 
+  const rim = new THREE.CylinderGeometry(0.98, 1, 0.026, 16, 1, true).toNonIndexed().scale(s.x * 0.5 + 0.011, 1, s.z * 0.5 + 0.011).translate(c.x, 0.954, c.z - 0.002);
   const out = mergeGeometries([g, rim])!;
   const flag = new Float32Array(out.getAttribute('position').count * 3);
   for (let i = 2; i < flag.length; i += 3) flag[i] = 1;
@@ -190,23 +198,73 @@ const WALK = /* glsl */ `
     p.y += 0.075 * fall;
   }`;
 
+/** Winter wear over whatever the figure came in: a padded coat, scarf, gloves and boots. Heights are shares of the body. */
+const WRAP_VERT = /* glsl */ `
+  varying vec3 vRest; varying vec3 vRig; varying vec4 vWho;
+  void wrapUp(inout vec3 p, vec3 n) {
+    float arm = abs(rig.x), body = 1.0 - smoothstep(0.02, 0.3, arm), d = gait.w;
+    vRest = p; vRig = rig; vWho = vec4(fract(d * 13.7), fract(d * 31.3), fract(d * 57.1), fract(d * 91.9));
+    if (rig.z > 0.5) return;
+    float hem = 0.50 - 0.05 * vWho.y;
+    float coat = body * smoothstep(hem - 0.012, hem + 0.004, p.y) * smoothstep(0.862, 0.845, p.y);
+    float loose = 0.010 + 0.012 * smoothstep(0.66, hem, p.y);
+    float scarf = body * smoothstep(0.812, 0.822, p.y) * smoothstep(0.872, 0.862, p.y) * step(abs(p.x), 0.075);
+    float sleeve = (1.0 - body) * smoothstep(0.520, 0.535, p.y);
+    float boot = body * smoothstep(0.125, 0.110, p.y);
+    p += n * (coat * loose + scarf * 0.010 + sleeve * 0.008 + (1.0 - body) * (1.0 - sleeve / max(1.0 - body, 1e-3)) * 0.003 + boot * 0.006);
+  }`;
+const WRAP_FRAG = /* glsl */ `
+  varying vec3 vRest; varying vec3 vRig; varying vec4 vWho;
+  float wrapFold;
+  vec3 coatDye(float k) {
+    return k < 0.24 ? vec3(0.018, 0.019, 0.022) : k < 0.42 ? vec3(0.018, 0.030, 0.062) : k < 0.54 ? vec3(0.045, 0.052, 0.030) : k < 0.64 ? vec3(0.110, 0.018, 0.020)
+      : k < 0.76 ? vec3(0.085, 0.088, 0.092) : k < 0.86 ? vec3(0.210, 0.140, 0.080) : k < 0.94 ? vec3(0.030, 0.085, 0.100) : vec3(0.32, 0.30, 0.27);
+  }
+  vec3 wrapColour(vec3 c, float skin) {
+    vec3 p = vRest; float arm = abs(vRig.x), hem = 0.50 - 0.05 * vWho.y, quilt = step(0.45, vWho.z); wrapFold = 0.0;
+    bool sleeve = arm > 0.15;
+    vec3 dye = coatDye(vWho.x), other = mix(coatDye(fract(vWho.x + 0.37)), vec3(0.2), 0.15);
+    if (vRig.z > 0.5) {
+      // Knitted: ribs round the head, a turned-up edge.
+      float rib = 0.5 + 0.5 * sin(atan(p.x, p.z) * 46.0);
+      wrapFold = (rib - 0.5) * 0.5;
+      return coatDye(vWho.w) * (0.75 + 0.5 * rib) * (p.y < 0.966 ? 0.85 : 1.1);
+    }
+    if (sleeve ? p.y > 0.527 : (p.y > hem && p.y < 0.838)) {
+      float seam = abs(fract(p.y / 0.046 + 0.25) - 0.5), line = smoothstep(0.43, 0.5, seam);
+      float crease = sin(p.y * 95.0 + sin(p.x * 60.0) * 1.7 + p.z * 31.0);
+      wrapFold = mix(crease * 0.22, (fract(p.y / 0.046 + 0.25) - 0.5) * 1.3, quilt);
+      dye *= 1.0 - 0.45 * line * quilt;
+      if (!sleeve && p.z > 0.0) dye *= 1.0 - 0.6 * smoothstep(0.0035, 0.0015, abs(p.x));
+      if (sleeve && p.y < 0.545) dye *= 0.6;
+      return dye * (0.92 + 0.16 * vWho.w);
+    }
+    if (sleeve) return vec3(0.022, 0.021, 0.022); // gloves
+    if (p.y >= 0.838 && p.y < 0.864 && abs(p.x) < 0.075) { wrapFold = sin(p.y * 420.0 + p.x * 40.0) * 0.5; return other * 1.3; }
+    if (p.y < 0.118) return mix(vec3(0.020, 0.017, 0.015), vec3(0.055, 0.032, 0.018), step(0.6, vWho.w)); // boots
+    if (p.y < 0.6) return mix(c, vec3(0.025, 0.028, 0.036), max(skin, smoothstep(0.25, 0.5, c.g))); // no bare legs
+    return c;
+  }`;
+
 /** Skin, cloth and cap of a crowd; every copy gets its own colours. */
 export function personMaterials(map: THREE.Texture, night: NightLights): { material: THREE.MeshStandardMaterial; depth: THREE.MeshDepthMaterial } {
   const material = new THREE.MeshStandardMaterial({ map, roughness: 0.88 });
   material.customProgramCacheKey = () => 'person';
   material.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n varying vec3 vCloth; varying float vCap; ${WALK}`)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, posed = position; walk(posed, objectNormal); vCloth = cloth; vCap = rig.z;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = posed; if (rig.z > 0.5 && fract(gait.w * 7.3) > 0.62) transformed = vec3(0.0);');
+      .replace('#include <common>', `#include <common>\n varying vec3 vCloth; ${WALK} ${WRAP_VERT}`)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, posed = position; wrapUp(posed, objectNormal); walk(posed, objectNormal); vCloth = cloth;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = posed; if (rig.z > 0.5 && fract(gait.w * 7.3) > 0.85) transformed = vec3(0.0);');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\n varying vec3 vCloth; varying float vCap;')
+      .replace('#include <common>', '#include <common>\n varying vec3 vCloth;\n' + WRAP_FRAG)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 c_ = diffuseColor.rgb; float light_ = max(c_.r, 1e-3);
         // Faces and hands keep their colour; only cloth is dyed.
         float skin = smoothstep(0.18, 0.34, (c_.r - c_.b) / light_) * smoothstep(0.03, 0.10, c_.r) * smoothstep(0.2, 0.0, abs((c_.g - c_.b) / light_ - 0.17) - 0.12);
-        diffuseColor.rgb = mix(c_ * vCloth, c_, skin * 0.85);
-        if (vCap > 0.5) diffuseColor.rgb = vCloth.brg * vCloth.brg * 0.16;`);
+        diffuseColor.rgb = wrapColour(mix(c_ * vCloth, c_, skin * 0.85), skin);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        // Padding, creases and knit tip the surface up and down.
+        normal = normalize(normal + (viewMatrix * vec4(0.0, wrapFold, 0.0, 0.0)).xyz * 0.7);`);
     night.patch(s);
   };
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
