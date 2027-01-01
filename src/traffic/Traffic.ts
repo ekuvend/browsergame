@@ -59,7 +59,9 @@ const NEAR = 110, FAR = 400;
 const BRAKE = 2.4;
 const CAR = { base: 2.65, half: 2.2, wide: 0.9 }, BUS = { base: 5.9, half: 6, wide: 1.28 };
 /** One in so many on a main street is a bus. */
-const BUS_SHARE = 0.09;
+const BUS_SHARE = 0.12;
+/** A stop sign stands this far from the lane at most, m: many stops have a bay, which the map leaves out. */
+const BAY = 11;
 
 const spot = { x: 0, y: 0, z: 0, pace: 0, bridge: false }, tail = { ...spot }, ghost = { ...spot };
 
@@ -214,13 +216,14 @@ export class Traffic {
     if (d.bus) this.callAt(d, nose, look, stopAt);
 
     // Lights.
+    // Amber: stop if that takes no hard braking. Once braking gently the answer stays the same.
     for (const h of route.halts) {
       const gap = h.at - nose;
       if (gap < -0.5 || gap > look + 10) continue;
       const light = lightAt(clock, h.phase);
       // Too late to stop: clear the line instead of ending up on it.
       if (light === 'red' && v * v > 2 * 4 * Math.max(gap, 0.01) && (clock + h.phase * 22) % 44 < 22) continue;
-      if (light === 'red' || (light === 'amber' && gap > v * 2.2)) stopAt(gap);
+      if (light === 'red' || (light === 'amber' && v * v < 2 * 2.8 * gap)) stopAt(gap);
     }
     // Junctions without lights.
     for (const c of route.crossings) {
@@ -264,8 +267,10 @@ export class Traffic {
           d.route.sample(s, spot);
           d.route.sample(s - 1, tail);
           const dx = spot.x - tail.x, dz = spot.z - tail.z, qx = p.x - spot.x, qz = p.z - spot.z, along = qx * dx + qz * dz, right = qz * dx - qx * dz;
-          if (Math.abs(along) > STEP || right < 1 || right > 5.5) continue;
-          if (!d.halt || s < d.halt.s) d.halt = { s, stop: p };
+          if (Math.abs(along) > STEP || right < 1 || right > BAY) continue;
+          // Never on the line of a light, nor inside its junction: wait before it.
+          const line = d.route.halts.find((h) => s > h.at - 1.5 && s < h.at + 14), at = line ? line.at - 1.5 : s;
+          if (at > nose && (!d.halt || at < d.halt.s)) d.halt = { s: at, stop: p };
           break;
         }
       }

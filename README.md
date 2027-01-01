@@ -11,6 +11,10 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 ![Snowfall from the driver's seat](docs/seat.jpg)
 ![Blue hour in Kalasadama](docs/blue-hour.jpg)
 ![Night on Lossi plats](docs/night.jpg)
+![Bus at a stop in Mustamäe](docs/bus-stop.jpg)
+![Footbridge over Laagna tee, Lasnamäe](docs/footbridge.jpg)
+![Sõpruse puiestee, blue hour](docs/mustamae.jpg)
+![Town map](docs/town-map.jpg)
 
 Taken in the game on `?q=high`, not retouched. The M3 and the people are downloaded models, see [CREDITS](CREDITS.md).
 More: [lake](docs/lake.jpg). Older: [living city](docs/living-city.jpg), [own E36 saloon](docs/winter-beater.jpg), [before and after](docs/before-after-2.jpg), [street scene](docs/before-after.jpg), [snowbank](docs/snowbank.jpg).

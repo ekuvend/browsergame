@@ -7,6 +7,7 @@
 - Eight more start places, one in each big district
 - Buses on main streets. They call at the real bus stops
 - Footbridges with railings and stairs; columns under high bridges
+- Fixed: a driver could brake for amber, change its mind and run the red
 - Gamepad: analog steering and pedals, shake on a knock
 - What is behind you, or behind houses, is not drawn, and mostly not loaded: 30 to 70 % fewer triangles
 - Far fences no longer shimmer in a pattern
