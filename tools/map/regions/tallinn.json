@@ -1,0 +1,10 @@
+{
+  "id": "tallinn",
+  "title": "Tallinn",
+  "comment": "The whole town: every 256 m chunk that its land touches, plus a margin in metres. The box adds the port and the roads round the airport.",
+  "town": "Tallinn",
+  "margin": 120,
+  "cx": [-10, 15],
+  "cz": [-9, 11],
+  "lod2": ["Tallinn"]
+}

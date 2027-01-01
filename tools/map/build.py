@@ -62,13 +62,13 @@ def paint_look(way):
 
 def main(name):
     region = Region.load(name)
-    wide = region.bounds(margin=300)
-    log(f"region {region.id}")
+    wide, near = region.bounds(margin=300), region.near(300)
+    log(f"region {region.id}, {sum(1 for _ in region.chunks())} chunks")
     data = {}
     with ThreadPoolExecutor() as ex:
         list(ex.map(lambda k: fetch_overture(k, wide, region.id), THEMES))
     for k in THEMES:
-        data[k] = load_overture(k, wide, region.id).rename(columns={"class": "class_"})
+        data[k] = load_overture(k, wide, region.id, near).rename(columns={"class": "class_"})
         log(f"  {k}: {len(data[k])}")
 
     blds = bl.load_buildings(data["building"], data["building_part"])
@@ -76,12 +76,14 @@ def main(name):
     woods = [r.geom for r in data["land"].itertuples()
              if r.class_ in ("wood", "forest") and r.geom.geom_type.endswith("Polygon")]
     if region.elevation == "landboard":
-        dem = landboard_ground(wide, log)
+        dem = landboard_ground(wide, near, log)
     else:
         dem = copernicus_ground(wide, [(b["geom"], b["h"] - b["base"]) for b in blds], woods, water, log)
 
     for town in region.lod2:
-        blds = lod2.merge(lod2.load_cached(town, region.bounds(margin=50)), blds, dem.sample, log)
+        measured = lod2.load_cached(town, region.bounds(margin=50))
+        measured = [b for b in measured if near.intersects(b["geom"])]
+        blds = lod2.merge(measured, blds, dem.sample, log)
 
     lk.finish(blds, region.id, log)
 

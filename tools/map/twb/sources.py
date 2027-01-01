@@ -21,6 +21,7 @@ THEMES = {
     "water": "base",
     "infrastructure": "base",
 }
+AREAS = {"division_area": "divisions"}
 _fwd = Transformer.from_crs(4326, CRS, always_xy=True)
 _inv = Transformer.from_crs(CRS, 4326, always_xy=True)
 
@@ -46,7 +47,7 @@ def fetch_overture(kind, bounds, tag):
     CACHE.mkdir(parents=True, exist_ok=True)
     w, s, e, n = _lonlat_bbox(bounds)
     fs = pafs.S3FileSystem(anonymous=True, region="us-west-2")
-    root = f"overturemaps-us-west-2/release/{OVERTURE_RELEASE}/theme={THEMES[kind]}/type={kind}/"
+    root = f"overturemaps-us-west-2/release/{OVERTURE_RELEASE}/theme={(THEMES | AREAS)[kind]}/type={kind}/"
     f = pc.field
     table = ds.dataset(root, filesystem=fs, format="parquet").to_table(
         filter=(f("bbox", "xmin") < e) & (f("bbox", "xmax") > w)
@@ -58,13 +59,28 @@ def fetch_overture(kind, bounds, tag):
     return path
 
 
-def load_overture(kind, bounds, tag):
-    """DataFrame with `geom` in the pipeline frame, cut to bounds."""
+def load_overture(kind, bounds, tag, near=None):
+    """DataFrame with `geom` in the pipeline frame, cut to bounds, or to the prepared shape `near`."""
     df = pq.read_table(fetch_overture(kind, bounds, tag)).to_pandas()
     geom = shapely.from_wkb(df.pop("geometry").values)
     geom = shapely.transform(geom, lambda c: np.column_stack(to_local(c[:, 0], c[:, 1])))
     df["geom"] = geom
-    return df[shapely.intersects(geom, shapely.box(*bounds))].reset_index(drop=True)
+    return df[shapely.intersects(near or shapely.box(*bounds), geom)].reset_index(drop=True)
+
+
+def town_area(name, tag):
+    """Mainland of a municipality in the pipeline frame."""
+    path = CACHE / f"town-{OVERTURE_RELEASE}-{tag}.wkb"
+    if not path.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        f = pc.field
+        t = ds.dataset(f"overturemaps-us-west-2/release/{OVERTURE_RELEASE}/theme=divisions/type=division_area/",
+                       filesystem=pafs.S3FileSystem(anonymous=True, region="us-west-2"), format="parquet").to_table(
+            columns=["names", "geometry", "subtype", "class"],
+            filter=(f("country") == "EE") & (f("subtype") == "county") & (f("class") == "land"))
+        path.write_bytes(next(r["geometry"] for r in t.to_pylist() if r["names"]["primary"] == name))
+    g = shapely.transform(shapely.from_wkb(path.read_bytes()), lambda c: np.column_stack(to_local(c[:, 0], c[:, 1])))
+    return max(shapely.get_parts(g), key=shapely.area)
 
 
 def fetch_copernicus():
@@ -96,14 +112,17 @@ def _download(url, path):
     return path
 
 
-def dtm_sheets(bounds):
-    """1:10 000 map sheets (5 x 5 km) that touch the bounds.
+def dtm_sheets(bounds, near=None):
+    """1:10 000 map sheets (5 x 5 km) that touch the bounds, and the prepared shape `near`.
 
     63942: 6 = 500 km east, 39 = 6590 km north, 4 = 540 km east, 2 = south-east quarter.
     """
     km5 = 5000
     for n in range(int((bounds[1] + N0) // km5), int((bounds[3] + N0) // km5) + 1):
         for e in range(int((bounds[0] + E0) // km5), int((bounds[2] + E0) // km5) + 1):
+            if near is not None and not near.intersects(shapely.box(
+                    e * km5 - E0, n * km5 - N0, (e + 1) * km5 - E0, (n + 1) * km5 - N0)):
+                continue
             e10, n10 = e // 2, n // 2
             yield f"{e10 // 10 + 1}{n10 - 620}{e10 % 10}{1 + e % 2 + 2 * (n % 2)}"
 

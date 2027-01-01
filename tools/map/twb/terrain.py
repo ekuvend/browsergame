@@ -9,6 +9,7 @@ from .dem import water_level
 N = int(CHUNK / TERRAIN_CELL)
 FLAT = 3.0   # flat shoulder past the kerb; wider than half a cell diagonal
 FADE = 10.0  # shoulder to natural ground
+PIECE = 1_000_000  # grid points worked on at once, so that a whole town fits in memory
 
 
 class Terrain:
@@ -19,7 +20,17 @@ class Terrain:
         xs, ys = np.arange(x0, x1 + c / 2, c), np.arange(y1, y0 - c / 2, -c)
         gx, gy = np.meshgrid(xs, ys)
         flat = np.column_stack([gx.ravel(), gy.ravel()])
-        h = dem.sample(flat[:, 0], flat[:, 1])
+        whole = np.concatenate([dem.sample(*p.T) for p in np.array_split(flat, len(flat) // PIECE + 1)])
+        # Only the chunks of the region, and one more all round for normals and seams.
+        need = {(cx + i, cz + j) for cx, cz in region.chunks() for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        xz = np.array(sorted(need))
+        low = xz.min(0)
+        table = np.zeros(xz.max(0) - low + 1, bool)
+        table[tuple((xz - low).T)] = True
+        at = np.floor(flat * [1, -1] / CHUNK).astype(int) - low
+        used = np.nonzero(((at >= 0) & (at < table.shape)).all(1))[0]
+        used = used[table[tuple(at[used].T)]]
+        flat, h = flat[used], whole[used]
 
         edge = None
         lips = {n for w in ways if w.deck for n in (w.nodes[0], w.nodes[-1])}  # where bridges begin
@@ -30,15 +41,18 @@ class Terrain:
 
         self._under_decks(flat, h, [w for w in ways if w.deck])
 
-        pts = shapely.points(flat)
         self.levels = []
         for poly, sea in water:
             shapely.prepare(poly)
             level = SEA_LEVEL if sea else water_level(poly, dem)
             self.levels.append(level)
-            inside = shapely.contains_properly(poly, pts)
-            h[inside] = SEA_BED if sea else level
-        self.h = h.reshape(gx.shape)
+            bx0, by0, bx1, by1 = poly.bounds  # points run from north to south
+            a, b = np.searchsorted(-flat[:, 1], [-by1 - 0.01, -by0 + 0.01])
+            k = a + np.nonzero((flat[a:b, 0] >= bx0) & (flat[a:b, 0] <= bx1))[0]
+            k = k[shapely.contains_xy(poly, flat[k])]
+            h[k] = SEA_BED if sea else level
+        whole[used] = h
+        self.h = whole.reshape(gx.shape)
         log(f"  terrain: {self.h.shape}, {self.h.min():.1f}..{self.h.max():.1f} m")
 
     @staticmethod
@@ -75,7 +89,15 @@ class Terrain:
             W.append(half)
         P, Z, W = np.concatenate(P), np.concatenate(Z), np.concatenate(W)
         shoulder, fade = (FLAT, 1.5) if sharp else (FLAT, FADE)
-        d, i = cKDTree(P).query(flat, k=16, distance_upper_bound=W.max() + shoulder + fade, workers=-1)
+        tree, out, edge = cKDTree(P), np.empty(len(flat)), np.empty(len(flat))
+        for a in range(0, len(flat), PIECE):
+            k = slice(a, a + PIECE)
+            out[k], edge[k] = Terrain._press_some(flat[k], h[k], tree, Z, W, shoulder, fade, upper[k] if sharp else None)
+        return out, edge
+
+    @staticmethod
+    def _press_some(flat, h, tree, Z, W, shoulder, fade, upper):
+        d, i = tree.query(flat, k=16, distance_upper_bound=W.max() + shoulder + fade, workers=-1)
         ok = np.isfinite(d)
         i = np.where(ok, i, 0)
         over = np.where(ok, d - W[i] - shoulder, np.inf)
@@ -86,7 +108,7 @@ class Terrain:
         s = w.sum(1)
         road = np.where(s > 0, (w * Z[i]).sum(1) / np.maximum(s, 1e-12), 0)
         k = a.max(1)
-        if sharp:
+        if upper is not None:
             k = np.where(upper < edge, 0, k)
         return h * (1 - k) + road * k, edge
 

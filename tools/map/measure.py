@@ -36,11 +36,11 @@ def heading(line, s, sign):
 def main(name, only=None):
     t0 = time.time()
     region = Region.load(name)
-    wide = region.bounds(margin=300)
+    wide, near = region.bounds(margin=300), region.near(0)
     missing = ortho.check_sheets(region.bounds())
     if missing:
         print("no photo for sheets (sea, or not downloaded yet):", *missing)
-    seg = load_overture("segment", wide, region.id).rename(columns={"class": "class_"})
+    seg = load_overture("segment", wide, region.id, near).rename(columns={"class": "class_"})
     ways, _ = rd.load_ways(seg)
     rd.surveyed_widths(ways, *load_etak_roads(wide)[:2])
     streets = [w for w in ways if w.cls in STREET and w.line.length > 8 and not w.cut]
@@ -61,7 +61,7 @@ def main(name, only=None):
             out["lines"].append([world(w.line, s, np.interp(s, ks, kt)), dash, gap, power])
     print(f"{time.time() - t0:.0f}s lines {len(out['lines'])}", flush=True)
 
-    infra = load_overture("infrastructure", wide, region.id)
+    infra = load_overture("infrastructure", wide, region.id, near)
     tree = shapely.STRtree([w.line for w in streets])
     points, tags = [], []
     for r in infra[infra["class"].isin(["crossing", "traffic_signals", "stop"])].itertuples():

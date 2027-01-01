@@ -52,6 +52,8 @@ def sheet(job):
 def main(name):
     region = Region.load(name)
     blds = [b for town in region.lod2 for b in lod2.load_cached(town, region.bounds(margin=50))]
+    near = region.near(50)
+    blds = [b for b in blds if near.intersects(b["geom"])]
     at = np.array([[p.x, p.y] for p in (b["geom"].centroid for b in blds)])
     jobs = {}
     for i, (x, y) in enumerate(at):

@@ -9,7 +9,9 @@ python build.py kesklinn
 
 ## Files to fetch by hand
 
-The geoportal of the Land and Spatial Development Board may refuse scripts. Then
+The geoportal of the Land and Spatial Development Board turns Python's downloader away, but its own
+[guide](https://geoportaal.maaruum.ee/est/abi-ja-juhised/andmed/kuidas-on-voimalik-palju-kaardilehti-korraga-alla-laadida/86)
+(in Estonian) allows any number of sheets with a plain `wget` script, one after another. When a file is missing,
 `build.py` stops, prints the link and the place to save the file. Open the link in
 a browser, save it, run again. Its pages:
 

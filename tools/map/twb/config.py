@@ -3,6 +3,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+import shapely
+
 ROOT = Path(__file__).resolve().parents[3]
 CACHE = ROOT / "tools/map/.cache"
 OUT = ROOT / "public/world"
@@ -47,17 +50,31 @@ TRUE_GAP = 4.0
 class Region:
     id: str
     title: str
-    cx: tuple
+    cx: tuple   # inclusive chunk bounds
     cz: tuple
     elevation: str = "landboard"  # or "copernicus", for places outside Estonia
 
     lod2: tuple = ()  # municipalities with measured buildings
+    only: frozenset = None  # chunks of an area that is not a box
 
     @staticmethod
     def load(name):
+        """A region is a box of chunks, or the land of a municipality, or both together."""
         d = json.loads((ROOT / f"tools/map/regions/{name}.json").read_text())
-        return Region(d["id"], d["title"], tuple(d["cx"]), tuple(d["cz"]), d.get("elevation", "landboard"),
-                      tuple(d.get("lod2", ())))
+        only = None
+        if "town" in d:
+            from .sources import town_area
+            area = shapely.buffer(town_area(d["town"], d["id"]), d.get("margin", 0))
+            x0, y0, x1, y1 = (int(np.floor(v / CHUNK)) for v in area.bounds)
+            shapely.prepare(area)
+            only = {(x, -y - 1) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)
+                    if area.intersects(shapely.box(*chunk_box(x, -y - 1)))}
+        if "cx" in d:
+            only = (only or set()) | {(x, z) for x in range(d["cx"][0], d["cx"][1] + 1)
+                                      for z in range(d["cz"][0], d["cz"][1] + 1)}
+        xs, zs = zip(*only)
+        return Region(d["id"], d["title"], (min(xs), max(xs)), (min(zs), max(zs)),
+                      d.get("elevation", "landboard"), tuple(d.get("lod2", ())), frozenset(only))
 
     def bounds(self, margin=0.0):
         """(minx, miny, maxx, maxy) in the pipeline frame."""
@@ -71,7 +88,14 @@ class Region:
     def chunks(self):
         for cz in range(self.cz[0], self.cz[1] + 1):
             for cx in range(self.cx[0], self.cx[1] + 1):
-                yield cx, cz
+                if self.only is None or (cx, cz) in self.only:
+                    yield cx, cz
+
+    def near(self, pad):
+        """Everything within about `pad` metres of the chunks, as a prepared shape."""
+        g = shapely.union_all([shapely.box(*chunk_box(*t, pad)) for t in self.chunks()])
+        shapely.prepare(g)
+        return g
 
 
 def chunk_box(cx, cz, pad=0.0):

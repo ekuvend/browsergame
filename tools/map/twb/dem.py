@@ -32,13 +32,13 @@ class HeightGrid:
         return map_coordinates(self.data, [rows, cols], order=1, mode="nearest")
 
 
-def landboard_ground(bounds, log=print):
+def landboard_ground(bounds, near=None, log=print):
     """1 m model averaged to 2 m. No data (open sea) becomes 0."""
     step = 2
     x0, y0, x1, y1 = (int(np.floor(bounds[0] / step) * step), int(np.floor(bounds[1] / step) * step),
                       int(np.ceil(bounds[2] / step) * step), int(np.ceil(bounds[3] / step) * step))
     out = np.zeros(((y1 - y0) // step, (x1 - x0) // step), "f4")
-    sheets = list(dtm_sheets(bounds))
+    sheets = list(dtm_sheets(bounds, near))
     for sheet in sheets:
         with rasterio.open(fetch_dtm(sheet)) as r:
             left, top = round(r.bounds.left - E0), round(r.bounds.top - N0)
