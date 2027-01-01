@@ -89,3 +89,49 @@ describe('people at the lights', () => {
     expect(turns).toBeGreaterThan(8);
   });
 });
+
+describe('people at a stop', () => {
+  // A pavement along x = 0 to x = 60 at z = 0; the street lies north of it.
+  const points = new Float32Array(Array.from({ length: 25 }, (_, i) => [i * 2.5, 0, 0]).flat());
+  const make = (seed: number) => {
+    const p = new People({ count: 12, random: seeded(seed * 48611899), ground: () => 0, clear: () => true });
+    p.setPavements([{ key: 'a', x: 0, z: 0, points, start: new Uint32Array([0, 25]) }]);
+    p.stops = [{ x: 30, z: -2 }];
+    return p;
+  };
+  const waiting = (p: People) => p.walkers.filter((w) => w.pace === 'stand').length;
+
+  it('wait beside the sign, get in where a door opens, and others get out', () => {
+    let waited = 0, in_ = 0, out = 0;
+    for (let seed = 1; seed < 9; seed++) {
+      const p = make(seed);
+      p.update(1 / 30, 30, 100, [], false, true);
+      const first = new Set(p.walkers.filter((w) => w.pace === 'stand').map((w) => w.id)), all = new Set(p.walkers.map((w) => w.id));
+      for (const w of p.walkers) if (w.pace === 'stand') expect(Math.hypot(w.x - 30, w.z + 2)).toBeLessThan(9);
+      waited += first.size;
+      for (let k = 0; k < 30 * 14; k++) {
+        const left = 12 - k / 30;
+        p.doors = left > 0 ? [24, 29, 34].map((x, i) => ({ id: `b/${i}`, x, z: -3, left })) : [];
+        p.update(1 / 30, 30, 100, [], false);
+        for (const w of p.walkers) if (!all.has(w.id) && Math.hypot(w.x - 30, w.z + 2) < 9) { all.add(w.id); if (w.goal) out++; }
+      }
+      in_ += [...first].filter((id) => !p.walkers.some((w) => w.id === id)).length;
+      expect(p.walkers.some((w) => w.pace === 'board')).toBe(false);
+    }
+    console.log(`${waited} waited, ${in_} got in, ${out} got out`);
+    expect(waited).toBeGreaterThan(8);
+    expect(in_).toBe(waited);
+    expect(out).toBeGreaterThan(8);
+  });
+
+  it('turn back to the pavement when the door shuts early', () => {
+    // The first crowd with somebody waiting.
+    const p = [1, 2, 3, 4, 5, 6].map(make).find((q) => (q.update(1 / 30, 30, 100, [], false, true), waiting(q) > 0))!;
+    p.doors = [{ id: 'b/0', x: 30, z: -9, left: 20 }];
+    for (let k = 0; k < 60; k++) p.update(1 / 30, 30, 100, [], false);
+    expect(p.walkers.some((w) => w.z < -1.5)).toBe(true);
+    p.doors = [];
+    for (let k = 0; k < 300; k++) p.update(1 / 30, 30, 100, [], false);
+    expect(Math.max(...p.walkers.map((w) => Math.abs(w.z)))).toBeLessThan(1.5);
+  });
+});

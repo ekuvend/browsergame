@@ -178,11 +178,19 @@ export class Route {
     const lane = angle > 0.5 ? 0 : angle < -0.5 ? next.lanes.length - 1 : Math.min(this.lane, next.lanes.length - 1);
     const there = laneLine(next, lane), bend = Math.tan(Math.min(Math.abs(angle), 2.2) / 2);
     const wide = Math.abs(angle) < 0.15 && l.lanes[this.lane] === next.lanes[lane] ? 0.5 : (3 + 6 * bend) * (this.bus ? 1.5 : 1);
-    const cut = Math.max(this.at, here.length - Math.min(wide + (angle > 0 ? 1.5 : 0), here.length * 0.45)), into = Math.min(wide + (angle > 0 ? 1.5 : 0), there.length * 0.45);
+    const cut = Math.max(this.at, here.length - Math.min(wide + (angle > 0 ? 1.5 : 0), here.length * 0.45));
+    let into = Math.min(wide + (angle > 0 ? 1.5 : 0), there.length * 0.45);
     this.follow(this.at, cut);
     this.legs[this.legs.length - 1].till = this.end;
     if (l.to.arms > 2) this.ways = 0;
-    const enter = Math.min(this.end, this.end + here.length - cut - mouth(l, this.lane)), p = this.tip(here, cut), q = this.tip(there, into);
+    const enter = Math.min(this.end, this.end + here.length - cut - mouth(l, this.lane)), p = this.tip(here, cut);
+    let q = this.tip(there, into);
+    // Our line may reach the new lane only past that point, when lanes lie far off the middle. Then join it farther on, or the car would turn back.
+    const past = () => {
+      const cross = p.dx * q.dz - p.dz * q.dx;
+      return Math.abs(cross) > 0.12 && ((q.x - p.x) * q.dz - (q.z - p.z) * q.dx) / cross > 0 && ((q.z - p.z) * p.dx - (q.x - p.x) * p.dz) / cross < 1;
+    };
+    while (past() && into + 1.5 < there.length * 0.8) q = this.tip(there, (into += 1.5));
     // Curve through the point where both lanes would meet.
     const cross = p.dx * q.dz - p.dz * q.dx, dx = q.x - p.x, dz = q.z - p.z, gap = Math.hypot(dx, dz);
     let mx = p.x + dx / 2, mz = p.z + dz / 2;
@@ -248,14 +256,14 @@ export class Route {
   }
 
   /** The line a crossing takes, for finding out who gets in whose way. */
-  trace(c: Crossing): number[] {
-    if (c.path) return c.path;
+  trace(c: Crossing, on = 2): number[] {
+    if (c.path && on === 2) return c.path;
     const out: number[] = [];
-    for (let s = c.enter; s <= Math.min(c.leave + 2, this.end); s += STEP) {
+    for (let s = c.enter; s <= Math.min(c.leave + on, this.end); s += STEP) {
       const i = Math.max(0, Math.round((s - this.start) / STEP)) * 4;
       out.push(this.points[i], this.points[i + 2]);
     }
-    if (this.end >= c.leave + 2) c.path = out;
+    if (on === 2 && this.end >= c.leave + 2) c.path = out;
     return out;
   }
 

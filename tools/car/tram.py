@@ -40,7 +40,9 @@ class Tram:
         step *= 1.7
         vol = s.sample(c.body, ext, step)
         skin = lambda d, m: s.field((lambda x, y, z: c.body(x, y, z) - d), ext, step, m, tol, vol=vol - d)
-        parts.append(skin(0, "paint"))
+        # The dark skirt is the same skin below a level cut, so neither shows through the other.
+        low = box(6, .9, 30, 0, -.05, 0)
+        parts += [skin(0, "paint") - s.tag(low, "paint"), skin(0, "matt") ^ s.tag(low, "matt")]
         proud, sunk = skin(.006, "paint"), skin(-.03, "matt")
 
         def dress(prism, kind):
@@ -59,7 +61,6 @@ class Tram:
                 if p.area > .02:
                     dress(side(p, a, b), kind)
         # Dark skirt and a dark line under the roof tie the three parts together.
-        dress(side(shapely.box(-9, 0, 9, .40), -3, 3) - side(shapely.buffer(doors, .02), .5, 3), "matt")
         dress(side(shapely.box(-h + .2, 2.72, h - .2, 2.80), -3, 3), "matt")
         two = lambda p, a, b: front(p, a, b) + front(mirror_x(p), a, b)
         if cab < 0:

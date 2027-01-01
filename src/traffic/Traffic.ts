@@ -25,6 +25,8 @@ export interface Driver {
   lean: number;
   /** Change of lane under way: metres from the new lane at its start (left is positive), where it began, how long it takes. */
   swap: { off: number; from: number; over: number } | null;
+  /** Lane it means to take, signalled for a moment first; `side` is 1 for right. */
+  plan: { lane: number; side: 1 | -1 } | null;
   /** Seconds until it thinks of changing lanes again. */
   settled: number;
   /** Seconds without moving although it wants to. */
@@ -176,12 +178,19 @@ export class Traffic {
     if (this.drivers.some((o) => Math.hypot(o.x - px, o.z - pz) < 10 + size.half + o.half) || this.hazards.some((h) => Math.hypot(h.x - px, h.z - pz) < 12 + size.half)) return;
     if (!route.extend(0, 60) || route.end < 20 + size.half) return;
     const d: Driver = {
-      id: this.next++, route, s: route.start + size.base + 1, speed: 0, mood: 'drive', dice: this.random(), half: size.half, wide: size.wide, base: size.base, bus, halt: null, served: null, dwell: 0, dodge: 0, lean: 0, swap: null, settled: 4 + this.random() * 8, stuck: 0, braking: false,
+      id: this.next++, route, s: route.start + size.base + 1, speed: 0, mood: 'drive', dice: this.random(), half: size.half, wide: size.wide, base: size.base, bus, halt: null, served: null, dwell: 0, dodge: 0, lean: 0, swap: null, plan: null, settled: 4 + this.random() * 8, stuck: 0, braking: false,
       x: px, y: 0, z: pz, yaw: 0, pitch: 0, bridge: false, since: 0, honk: false, haste: 0.88 + this.random() * 0.24, accel: 0, think: this.random() * 0.1, passes: [],
     };
     route.sample(d.s, spot);
     d.speed = route.halts.some((h) => h.at - d.s < 40) || route.crossings.some((c) => c.enter - d.s < 25) ? 0 : Math.min(spot.pace, 9);
     this.place(d);
+    // Room to brake for what stands ahead, and for those who come up from behind.
+    const ahead = this.blocked(d, 50, 0);
+    if (ahead && ahead.gap < 5 + Math.max(0, d.speed ** 2 - Math.max(0, ahead.speed) ** 2) / 3) d.speed = 0;
+    if (this.drivers.some((o) => {
+      const fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw), along = (d.x - o.x) * fx + (d.z - o.z) * fz, side = Math.abs((d.x - o.x) * fz - (d.z - o.z) * fx);
+      return along > 0 && side < 7 && along < d.half + o.half + 6 + o.speed * 1.2 + Math.max(0, o.speed ** 2 - d.speed ** 2) / 3;
+    })) return;
     this.drivers.push(d);
   }
 
@@ -229,19 +238,37 @@ export class Traffic {
 
     // Lights.
     // Amber: stop if that takes no hard braking. Once braking gently the answer stays the same.
+    let held = Infinity;
     for (const h of route.halts) {
       const gap = h.at - nose;
       if (gap < -0.5 || gap > look + 10) continue;
       const light = lightAt(clock, h.phase);
       // Too late to stop: clear the line instead of ending up on it.
       if (light === 'red' && v * v > 2 * 4 * Math.max(gap, 0.01) && (clock + h.phase * 22) % 44 < 22) continue;
-      if (light === 'red' || (light === 'amber' && v * v < 2 * 2.8 * gap)) stopAt(gap);
+      if (light === 'red' || (light === 'amber' && v * v < 2 * 2.8 * gap)) {
+        stopAt(gap);
+        held = Math.min(held, h.at);
+      }
     }
+    // Who waits at a red light keeps no junction from others.
+    if (held < Infinity && d.passes.some((c) => c.enter > held)) {
+      d.passes = d.passes.filter((c) => c.enter <= held);
+      this.booked = this.booked.filter((b) => b.driver !== d || b.crossing.enter <= held);
+    }
+    let ahead = this.blocked(d, look + 4, d.dodge);
     // Junctions without lights.
     for (const c of route.crossings) {
       const gap = c.enter - 1.2 - nose;
-      if (gap < -4 || gap > look + 4 || d.passes.includes(c)) continue;
-      if (this.mayEnter(d, c, gap)) {
+      if (gap < -4 || gap > look + 4 || c.enter > held) continue;
+      // Nobody drives in who could not get out on the other side.
+      const full = !!ahead && ahead.speed < 1.5 && ahead.gap > gap && nose + ahead.gap < c.leave + 2 * d.half && d.stuck < 30;
+      if (d.passes.includes(c)) {
+        if (!full || gap < 0.5 || v > 1) continue;
+        // Stuck before it: let others through meanwhile.
+        d.passes = d.passes.filter((q) => q !== c);
+        this.booked = this.booked.filter((b) => b.driver !== d || b.crossing !== c);
+      }
+      if (!full && this.mayEnter(d, c, gap)) {
         d.passes.push(c);
         this.booked.push({ driver: d, crossing: c });
       } else if (gap > -1) stopAt(gap);
@@ -253,7 +280,11 @@ export class Traffic {
     d.lean += Math.sign(lean) * Math.min(Math.abs(lean), 0.02 + 0.015 * Math.min(v, 6));
 
     // Whatever is on the road ahead.
-    const ahead = this.blocked(d, look + 4, d.dodge);
+    if (d.swap) {
+      // Who is first in the new lane counts from the start of the change.
+      const next = this.blocked({ ...d, swap: null }, look + 4, 0);
+      if (next && next.gap > 0.5 && (!ahead || next.gap < ahead.gap)) ahead = next;
+    }
     if (ahead) {
       const gap = ahead.gap, closing = v - ahead.speed;
       const want = 2.2 + v * 1.1 + Math.max(0, (v * closing) / (2 * Math.sqrt(1.4 * BRAKE)));
@@ -373,27 +404,44 @@ export class Traffic {
   /** Moves over to pass someone slow, and back to the right when there is room. */
   private changeLane(d: Driver, ahead: { gap: number; speed: number } | null): void {
     d.settled = 0.6;
+    const { plan } = d;
+    d.plan = null;
     const v = d.speed, leg = d.route.legs.find((l) => d.s >= l.zero && d.s < l.till), { route } = d;
     if (!leg || leg.link.lanes.length < 2 || d.passes.length || d.honk) return;
     const at = d.s - leg.zero, over = Math.max(20, v * 3.2), back = d.base + 7, left = (leg.link.light?.at ?? leg.link.length) - at;
     if (at < back + 1 || left < over + 22 || route.crossings.some((c) => c.enter < d.s + over + 12 && c.leave > d.s - 2)) return;
     route.sample(d.s, spot);
-    const wish = spot.pace * d.haste;
+    const wish = spot.pace * d.haste, stand = { x: spot.x, z: spot.z };
     // Who waits for a light does not count as slow.
     const red = route.halts.some((h) => h.at > d.s && h.at - d.s < 90 && d.s + (ahead?.gap ?? 0) > h.at - 60);
     const slow = ahead && !red && ahead.gap < 10 + v * 2.2 && ahead.speed < wish - 2.5;
-    const to = slow && !d.bus ? [leg.lane + 1, leg.lane - 1] : v > 5 && leg.lane > 0 && this.random() < 0.12 ? [leg.lane - 1] : [];
+    const to = slow && !d.bus ? [leg.lane + 1, leg.lane - 1] : v > 5 && leg.lane > 0 && (plan?.lane === leg.lane - 1 || this.random() < 0.12) ? [leg.lane - 1] : [];
     for (const lane of to) {
       if (lane < 0 || lane >= leg.link.lanes.length) continue;
       const next = new Route(leg.link, lane, at - back, this.random, d.bus), off = leg.link.lanes[lane] - leg.link.lanes[leg.lane];
       if (!next.extend(back, back + over + 45)) continue;
       // The same street may turn off differently from the other lane; the change itself must stay on this stretch.
       if (next.legs[0].till < back + over + 8) continue;
-      const trial: Driver = { ...d, route: next, s: back, swap: { off, from: back, over } };
+      // The other lane is longer or shorter in bends: go on from the spot beside us, not from the same distance.
+      let here = back, near = Infinity;
+      for (let s = back - 6; s <= back + 6; s += 0.25) {
+        next.sample(s, spot);
+        const away = Math.hypot(spot.x - stand.x, spot.z - stand.z);
+        if (away < near) [here, near] = [s, away];
+      }
+      const trial: Driver = { ...d, route: next, s: here, swap: { off, from: here, over } };
       const free = this.blocked({ ...trial, swap: null }, 45 + v * 2, 0), room = slow ? Math.max(14 + v, ahead.gap + 9) : 26 + v * 2.5;
+      // Also behind somebody quick there must be space to brake.
+      if (free && free.gap < 3 + v * 0.75) continue;
       if (free && free.gap < room && free.speed < Math.max(v, (ahead?.speed ?? 0) + 2)) continue;
       if (!this.clearBeside(d, off)) continue;
-      Object.assign(d, { route: next, s: back, swap: trial.swap, settled: 7 + this.random() * 9, halt: null });
+      if (plan?.lane !== lane) {
+        // Signal first, look again, then go.
+        d.plan = { lane, side: off > 0 ? 1 : -1 };
+        d.settled = 1.3;
+        return;
+      }
+      Object.assign(d, { route: next, s: here, swap: trial.swap, settled: 7 + this.random() * 9, halt: null });
       return;
     }
   }
@@ -511,7 +559,8 @@ function bend(c: Crossing): number {
 function conflict(d: Driver, a: Crossing, o: Driver, b: Crossing): boolean {
   if (Math.abs(a.node.x - b.node.x) + Math.abs(a.node.z - b.node.z) > 40) return false;
   if (a.from === b.from && a.lane === b.lane) return false; // one behind the other
-  const p = d.route.trace(a), q = o.route.trace(b), near = d.bus || o.bus ? 9 : 5.8;
+  // Into the same street: they may come together only some way down it.
+  const on = a.to === b.to ? 12 : 2, p = d.route.trace(a, on), q = o.route.trace(b, on), near = d.bus || o.bus ? 9 : 5.8;
   for (let i = 0; i < p.length; i += 2) for (let k = 0; k < q.length; k += 2) if ((p[i] - q[k]) ** 2 + (p[i + 1] - q[k + 1]) ** 2 < near) return true;
   return false;
 }

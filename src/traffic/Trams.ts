@@ -66,6 +66,16 @@ export function readTrams(file: TramFile): Rail[] {
   return rails;
 }
 
+/** The stops as places: right of the rails, where the doors are. */
+export function tramStops(rails: Rail[]): { x: number; z: number; reach: number }[] {
+  return rails.flatMap((r) => r.stops.map(({ at }) => {
+    let i = 1;
+    while (i < r.at.length - 1 && r.at[i] < at) i++;
+    const len = r.at[i] - r.at[i - 1] || 1, dx = (r.x[i] - r.x[i - 1]) / len, dz = (r.z[i] - r.z[i - 1]) / len, a = at - r.at[i - 1];
+    return { x: r.x[i - 1] + dx * a - dz * 3, z: r.z[i - 1] + dz * a + dx * 3, reach: 12 };
+  }));
+}
+
 interface Spot { x: number; z: number; y: number; dx: number; dz: number }
 const spot: Spot = { x: 0, z: 0, y: 0, dx: 0, dz: 1 }, ahead: Spot = { ...spot }, other: Spot = { ...spot };
 

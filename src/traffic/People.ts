@@ -1,7 +1,10 @@
 /** A pavement: x, y, z per point. */
 export interface Pavement { points: Float32Array; key: string }
 
-export type Pace = 'walk' | 'wait' | 'cross' | 'run' | 'down';
+export type Pace = 'walk' | 'wait' | 'cross' | 'run' | 'down' | 'stand' | 'board';
+
+/** An open door of a bus or tram at a stop. `id` stays the same while it is open; `left`: seconds until it shuts. */
+export interface Door { id: string; x: number; z: number; left: number }
 
 export interface Walker {
   id: number;
@@ -46,6 +49,10 @@ export interface PeopleOptions {
 const NEAR = 32, FAR = 150;
 /** How far people walk over to another pavement, m. */
 const HOP = 4, CROSSING = 19;
+/** A stop belongs to a pavement this near, unless it says otherwise; people walk so far to a door, m. */
+const BESIDE = 7, DOOR = 15;
+/** Stops on an island belong to a pavement this far off, those on a square even farther. */
+const ISLAND = 32, SQUARE = 80;
 
 /** People on foot. They keep to the pavement, look before they cross and get out of the way. */
 export class People {
@@ -57,6 +64,12 @@ export class People {
   private next = 1;
   private wait = 0;
   private random: () => number;
+  /** Stops where people wait, and those that have had theirs. */
+  stops: { x: number; z: number; reach?: number }[] = [];
+  private stocked = new Set<object>();
+  /** Doors open now. */
+  doors: Door[] = [];
+  private opened = new Set<string>();
 
   constructor(private options: PeopleOptions) {
     this.random = options.random ?? Math.random;
@@ -64,6 +77,7 @@ export class People {
 
   clear(): void {
     this.walkers.length = 0;
+    this.stocked.clear();
   }
 
   /** Takes the pavements of the loaded chunks; only looks closer when that set changed. */
@@ -107,7 +121,10 @@ export class People {
       const most = Math.min(this.options.count, points / 7);
       for (let k = fresh ? this.options.count * 25 : 14; k > 0 && this.walkers.length < most; k--) this.spawn(x, z, fresh);
     }
+    if (this.total) this.serveStops(x, z, fresh);
     for (const w of this.walkers) this.step(w, dt, threats, horn);
+    this.keepApart(dt);
+    for (let i = this.walkers.length - 1; i >= 0; i--) if (this.walkers[i].pace === 'board' && !this.walkers[i].goal) this.walkers.splice(i, 1);
   }
 
   private spawn(x: number, z: number, fresh: boolean): void {
@@ -130,6 +147,98 @@ export class People {
     });
   }
 
+  /** Nobody walks through another. */
+  private keepApart(dt: number): void {
+    const all = this.walkers, room = 0.58;
+    for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) {
+      const a = all[i], b = all[k], dx = b.x - a.x, dz = b.z - a.z;
+      if (Math.abs(dx) > room || Math.abs(dz) > room || a.pace === 'down' || b.pace === 'down') continue;
+      const d = Math.hypot(dx, dz);
+      if (d > room) continue;
+      // To the side as well, so two who meet head-on get past each other.
+      const push = Math.min(0.02, (room - d) * dt * 4), nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0;
+      for (const [w, s] of [[a, -1], [b, 1]] as const) {
+        // Who stands stays put, others go round.
+        const k = w.pace === 'stand' ? 0.3 : 1, x = w.x + (nx * 0.8 + nz * 0.6) * s * push * k, z = w.z + (nz * 0.8 - nx * 0.6) * s * push * k;
+        if (this.options.clear(w.x, w.z, x + nx * s * 0.25, z + nz * s * 0.25)) [w.x, w.z] = [x, z];
+      }
+    }
+  }
+
+  private make(path: Pavement, next: number, dir: 1 | -1, x: number, z: number, more: Partial<Walker>): Walker {
+    const brisk = 1.05 + this.random() * 0.55;
+    return { id: this.next++, dice: this.random(), x, y: this.options.ground(x, z), z, yaw: 0, speed: 0, pace: 'walk', phase: this.random() * 6, fallen: 0, path, dir, next, shift: (this.random() - 0.5) * 0.4, goal: null, then: null, timer: 0, vx: 0, vz: 0, brisk, ...more };
+  }
+
+  /** Pavement point nearest to a place. */
+  private nearest(x: number, z: number, reach: number): { path: Pavement; at: number } | null {
+    let best = reach * reach, out: { path: Pavement; at: number } | null = null;
+    for (const path of this.paths) {
+      const p = path.points;
+      if (Math.abs(p[0] - x) > 260 + reach || Math.abs(p[2] - z) > 260 + reach) continue;
+      for (let i = 0; i < p.length; i += 3) {
+        const d = (p[i] - x) ** 2 + (p[i + 2] - z) ** 2;
+        if (d < best) [best, out] = [d, { path, at: i / 3 }];
+      }
+    }
+    return out;
+  }
+
+  /** People wait at stops, get in where a door opens, and others get out. */
+  private serveStops(x: number, z: number, fresh: boolean): void {
+    for (const s of this.stops) {
+      const away = Math.hypot(s.x - x, s.z - z);
+      if (away > FAR + 20) this.stocked.delete(s);
+      if (away > FAR - 5 || this.stocked.has(s) || this.walkers.length >= this.options.count * 1.25) continue;
+      if (!fresh && away < 90 && this.options.seen?.(s.x, s.z)) continue;
+      this.stocked.add(s);
+      const spot = this.nearest(s.x, s.z, SQUARE);
+      if (!spot) continue;
+      const p = spot.path.points, n = p.length / 3, island = Math.hypot(p[spot.at * 3] - s.x, p[spot.at * 3 + 2] - s.z) > (s.reach ?? BESIDE);
+      for (let k = Math.floor(this.random() * 4.6); k > 0; k--) {
+        const at = Math.min(n - 1, Math.max(0, spot.at + Math.round((this.random() - 0.5) * 4))), cx = island ? s.x : p[at * 3], cz = island ? s.z : p[at * 3 + 2], wide = island ? 1.8 : 0.9;
+        const px = cx + (this.random() - 0.5) * wide, pz = cz + (this.random() - 0.5) * wide;
+        if (this.walkers.some((w) => Math.hypot(w.x - px, w.z - pz) < 0.6) || !this.options.clear(cx, cz, px, pz)) continue;
+        this.walkers.push(this.make(spot.path, at, 1, px, pz, { pace: 'stand', timer: 40 + this.random() * 120, yaw: Math.atan2(s.x - px, pz - s.z) + (this.random() - 0.5) * 1.4 }));
+      }
+    }
+    const now = new Set(this.doors.map((d) => d.id));
+    for (const id of this.opened) if (!now.has(id)) this.opened.delete(id);
+    for (const d of this.doors) {
+      if (this.opened.has(d.id) || Math.hypot(d.x - x, d.z - z) > FAR) continue;
+      this.opened.add(d.id);
+      const spot = this.nearest(d.x, d.z, ISLAND);
+      if (!spot || this.walkers.length >= this.options.count * 1.25) continue;
+      const p = spot.path.points, to = { x: p[spot.at * 3], z: p[spot.at * 3 + 2] };
+      if (!this.options.clear(d.x, d.z, to.x, to.z)) continue;
+      for (let k = Math.floor(this.random() * 2.6); k > 0; k--) {
+        const dir = this.random() < 0.5 ? 1 : -1;
+        // One after the other.
+        this.walkers.push(this.make(spot.path, spot.at, dir, d.x + (to.x - d.x) * 0.25 * k, d.z + (to.z - d.z) * 0.25 * k, { pace: 'cross', goal: to, then: { path: spot.path, dir, next: spot.at }, yaw: Math.atan2(to.x - d.x, d.z - to.z), speed: 0.8 }));
+      }
+    }
+  }
+
+  /** Waiting at a stop: gets in when a door opens near by, walks on when nothing came. */
+  private stand(w: Walker, dt: number, threats: Threat[]): void {
+    w.speed = Math.max(0, w.speed - 3 * dt);
+    w.y = this.options.ground(w.x, w.z);
+    let best = DOOR;
+    for (const d of this.doors) {
+      const away = Math.hypot(d.x - w.x, d.z - w.z);
+      if (away < best && away < d.left * 1.3 && this.roadClear(w, d.x, d.z, threats) && this.options.clear(w.x, w.z, d.x, d.z)) [best, w.goal] = [away, { x: d.x, z: d.z }];
+    }
+    if (w.goal) w.pace = 'board';
+    else if (w.timer < 0) {
+      const p = w.path.points, goal = { x: p[w.next * 3], z: p[w.next * 3 + 2] };
+      if (!this.options.clear(w.x, w.z, goal.x, goal.z)) return void (w.timer = 60);
+      w.pace = 'walk';
+      if (Math.hypot(goal.x - w.x, goal.z - w.z) < HOP) return;
+      // Over the street first.
+      Object.assign(w, { goal, then: { path: w.path, dir: w.dir, next: w.next }, pace: 'wait', timer: 0.5 });
+    }
+  }
+
   private step(w: Walker, dt: number, threats: Threat[], horn: boolean): void {
     w.timer -= dt;
     if (w.pace !== 'down') this.watchOut(w, threats, horn);
@@ -148,6 +257,14 @@ export class People {
       }
       w.y = this.options.ground(w.x, w.z);
       return;
+    }
+    if (w.pace === 'stand') return this.stand(w, dt, threats);
+    if (w.pace === 'board' && w.goal && !this.doors.some((d) => Math.hypot(d.x - w.goal!.x, d.z - w.goal!.z) < 0.5)) {
+      // Too late, it leaves. Back to the pavement.
+      const p = w.path.points;
+      w.pace = 'cross';
+      w.goal = { x: p[w.next * 3], z: p[w.next * 3 + 2] };
+      w.then = { path: w.path, dir: w.dir, next: w.next };
     }
     let tx: number, tz: number, want = w.brisk;
     if (w.goal) [tx, tz] = [w.goal.x, w.goal.z];

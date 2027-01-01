@@ -34,7 +34,7 @@ describe('traffic', () => {
     expect(lit.length).toBeGreaterThan(40);
   });
 
-  it.each([7, 8, 10])('drives for five minutes without a crash, a jam or a red light run, throw %i', (seed) => {
+  it.each([2, 7, 8, 10, 17])('drives for five minutes without a crash, a jam or a red light run, throw %i', (seed) => {
     const t = new Traffic(town.g, { count: 40, random: seeded(seed) }), dt = 1 / 30;
     const buses = new Set<number>(), calls = new Set<object>();
     let hits = 0, km = 0, red = 0, still = 0, all = 0, worst = 0;

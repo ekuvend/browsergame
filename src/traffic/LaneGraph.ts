@@ -35,8 +35,48 @@ const LANE = 3.1;
 const TWO_WAY = 4.5, ONE_WAY = 2.7;
 
 function lanesFor(lo: number, hi: number, oneway: boolean, forward: boolean): number[] {
-  const [a, b] = forward ? [lo, hi] : [-hi, -lo], from = oneway ? a : (a + b) / 2, n = Math.max(1, Math.floor((b - from) / LANE));
+  const [a, b] = forward ? [lo, hi] : [-hi, -lo], from = oneway ? a : (a + b) / 2, n = Math.max(1, Math.floor((b - from + 0.15) / LANE));
   return Array.from({ length: n }, (_, k) => b - ((k + 0.5) * (b - from)) / n);
+}
+
+/** The two sides of a divided road are often drawn closer together than they are wide. They share the
+ *  space between them, or cars would meet head-on. */
+function separate(single: Map<Link, [lo: number, hi: number]>): void {
+  const CELL = 16, FAR = 14, ENDS = 14, cells = new Map<string, { link: Link; ax: number; az: number; dx: number; dz: number; len: number }[]>();
+  for (const link of single.keys()) for (let i = 3, p = link.line; i < p.length; i += 3) {
+    const dx = p[i] - p[i - 3], dz = p[i + 2] - p[i - 1], len = Math.hypot(dx, dz);
+    if (len < 0.05) continue;
+    const piece = { link, ax: p[i - 3], az: p[i - 1], dx: dx / len, dz: dz / len, len }, seen = new Set<string>();
+    for (let s = 0; ; s = Math.min(len, s + CELL / 2)) {
+      const k = `${Math.floor((piece.ax + piece.dx * s) / CELL)},${Math.floor((piece.az + piece.dz * s) / CELL)}`;
+      if (!seen.has(k)) (cells.get(k) ?? cells.set(k, []).get(k)!).push(piece);
+      seen.add(k);
+      if (s >= len) break;
+    }
+  }
+  for (const [link, [lo, hi]] of single) {
+    let edge = lo, run = 0;
+    for (let i = 3, p = link.line; i < p.length; i += 3) {
+      const dx = p[i] - p[i - 3], dz = p[i + 2] - p[i - 1], len = Math.hypot(dx, dz);
+      if (len < 0.05) continue;
+      for (let s = 0; s < len; s += 4) {
+        // At the ends they run together into one junction.
+        if (run + s < ENDS || run + s > link.length - ENDS) continue;
+        const x = p[i - 3] + (dx * s) / len, z = p[i - 1] + (dz * s) / len, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cells.get(`${cx + a},${cz + b}`) ?? []) {
+          if (q.link === link || (q.dx * dx + q.dz * dz) / len > -0.8) continue;
+          const t = (x - q.ax) * q.dx + (z - q.az) * q.dz;
+          if (t < 0 || t > q.len) continue;
+          const ox = q.ax + q.dx * t - x, oz = q.az + q.dz * t - z, gap = Math.hypot(ox, oz), theirs = single.get(q.link)![0];
+          // Only the side on our left; negative is left.
+          if (gap > FAR || gap < 2 || ox * dz - oz * dx < 0 || lo >= 0 || theirs >= 0 || -lo - theirs < gap) continue;
+          edge = Math.max(edge, (gap * lo) / (-lo - theirs));
+        }
+      }
+      run += len;
+    }
+    if (edge > lo) link.lanes = lanesFor(Math.min(edge, hi - ONE_WAY), hi, true, true);
+  }
 }
 
 /** The streets of the loaded chunks, joined into one network. */
@@ -84,7 +124,7 @@ export class LaneGraph {
     if (!this.dirty) return false;
     this.dirty = false;
     this.version++;
-    const nodes = new Map<string, Node>(), links: Link[] = [];
+    const nodes = new Map<string, Node>(), links: Link[] = [], single = new Map<Link, [number, number]>();
     const node = (x: number, z: number) => {
       const k = `${Math.round(x * 16)},${Math.round(z * 16)}`;
       let n = nodes.get(k);
@@ -114,12 +154,16 @@ export class LaneGraph {
           return link;
         };
         const go = make(line, a, b, true);
-        if (oneway) continue;
+        if (oneway) {
+          single.set(go, [lo, hi]);
+          continue;
+        }
         const rev = new Float32Array(line.length);
         for (let i = 0; i < n; i++) rev.set(line.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3);
         go.back = make(rev, b, a, false);
         go.back.back = go;
       }
+    separate(single);
     for (const { signals } of this.chunks.values()) for (const s of signals) this.place(s, links);
     for (const { x, z, lanes: { arrows: a } } of this.chunks.values()) for (let i = 0; i < a.length; i += ARROW_STRIDE) this.paint(a[i] + x, a[i + 1] + z, a[i + 2], a[i + 3], a[i + 4], links);
 

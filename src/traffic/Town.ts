@@ -1,12 +1,15 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { loadDog } from '../assets/dog';
 import { loadPeople, plainPeople } from '../assets/people';
 import type { Passer } from '../audio/CarSound';
 import type { World } from '../map/World';
 import { WHEEL_RAY } from '../physics/PhysicsWorld';
 import type { Sight } from '../render/Sight';
 import type { Vehicle } from '../vehicle/Vehicle';
-import { People, type Threat, type Walker } from './People';
+import { Dogs } from './Dogs';
+import { DogView } from './DogView';
+import { People, type Door, type Threat, type Walker } from './People';
 import { PeopleView } from './PeopleView';
 import type { Hazard } from './Traffic';
 import { Traffic } from './Traffic';
@@ -15,10 +18,13 @@ import { SnowPrints } from './SnowPrints';
 import { bodyOf, TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
 import { TramBodies } from './TramBodies';
-import { COACH, readTrams, Trams, type TramFile } from './Trams';
+import { COACH, readTrams, tramStops, Trams, type TramFile } from './Trams';
 
 /** Figure pack the player may put next to the car model. */
 const PACK = 'cars/source/20_npc_characters_pack_-_lowpoly.glb';
+
+/** Middles of the doors, m ahead of the middle of a bus and of the three parts of a tram (tools/car/bus.py, tram.py). */
+const BUS_DOORS = [4.72, 0.25, -3.55], TRAM_DOORS = [[2.75, -2.1], [1.5, -1.7], [2.1, -2.3]];
 
 /** Life in the streets: ties drivers and people to the world, the physics and the player. */
 export class Town {
@@ -30,6 +36,8 @@ export class Town {
   private cars: TrafficView;
   readonly people: People;
   private folk: PeopleView;
+  readonly dogs: Dogs;
+  private pack: DogView | null = null;
   private prints: SnowPrints;
   private player: Hazard;
   private threats: Threat[] = [];
@@ -46,6 +54,8 @@ export class Town {
   private afoot = 1;
   /** People on the pavement. Only a tram driver minds them, where a path crosses the track. */
   private strollers: Hazard[] = [];
+  /** Tram stops: a point on the rails beside the platform. */
+  private halts: { x: number; z: number; reach: number }[] = [];
   private wait = 0;
 
   constructor(private world: World, private physics: RAPIER.World, scene: THREE.Scene, private camera: THREE.Camera, private vehicle: Vehicle, life: { cars: number; people: number; trams: number }, baseUrl: string, onHit: (w: Walker, speed: number) => void) {
@@ -62,10 +72,14 @@ export class Town {
     this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, onHit,
       lights: (ax, az, bx, bz) => mayWalk(world.clock.value, world.streets.lamps(), ax, az, bx, bz) });
     fetch(`${baseUrl}world/trams.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((f: TramFile) => {
-      this.trams.lay(readTrams(f), life.trams);
+      const rails = readTrams(f);
+      this.trams.lay(rails, life.trams);
+      this.halts = tramStops(rails);
       this.fresh = true;
     }, (e) => console.warn('No tram tracks', e));
     this.folk = new PeopleView(this.people, plainPeople(), world.night, scene);
+    this.dogs = new Dogs({ ground: this.ground, clear: this.clear });
+    loadDog(`${baseUrl}folk/dog.glb`).then((m) => void (this.pack = new DogView(this.dogs, m, world.night, scene)), (e) => console.warn('No dogs', e));
     loadPeople(baseUrl + PACK).then((models) => {
       if (!models) return;
       this.folk.dispose();
@@ -141,6 +155,7 @@ export class Town {
   cull(sight: Sight): void {
     this.cars.cull(sight);
     this.folk.cull(sight);
+    this.pack?.cull(sight);
   }
 
   /** Boxes around cars and people near the eye, for the motion blur. */
@@ -174,6 +189,17 @@ export class Town {
     yield* this.world.loose();
   }
 
+  /** Doors that stand open: on the right side of buses and trams at a stop. They close before it leaves. */
+  private doors(): Door[] {
+    const out: Door[] = [], add = (id: string, c: { x: number; z: number; yaw: number }, wide: number, along: number[], dwell: number) => {
+      const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+      for (const [i, a] of along.entries()) out.push({ id: `${id}/${i}`, x: c.x + fx * a - fz * (wide + 0.3), z: c.z + fz * a + fx * (wide + 0.3), left: dwell - 2 });
+    };
+    for (const d of this.traffic.drivers) if (d.bus && d.dwell > 2 && d.speed < 0.05) add(`b${d.id}`, d, d.wide, BUS_DOORS, d.dwell);
+    for (const t of this.trams.list) if (t.dwell > 2 && t.speed < 0.05) for (const [i, c] of t.coaches.entries()) add(`t${t.id}.${i}`, c, COACH.wide, TRAM_DOORS[i], t.dwell);
+    return out;
+  }
+
   private walk(dt: number): void {
     const v = this.vehicle, p = v.position, lv = v.body.linvel();
     Object.assign(this.mine, { x: p.x, z: p.z, yaw: v.heading, speed: v.speed, vx: lv.x, vz: lv.z });
@@ -183,16 +209,20 @@ export class Town {
       if (Math.hypot(d.x - p.x, d.z - p.z) < 170) this.threats.push({ x: d.x, z: d.z, yaw: d.yaw, speed: d.speed, vx: Math.sin(d.yaw) * d.speed, vz: -Math.cos(d.yaw) * d.speed, half: d.half, wide: d.wide, player: false });
     for (const t of this.trams.list) for (const [i, c] of t.coaches.entries())
       if (Math.hypot(c.x - p.x, c.z - p.z) < 170) this.threats.push({ x: c.x, z: c.z, yaw: c.yaw, speed: t.speed, vx: Math.sin(c.yaw) * t.speed, vz: -Math.cos(c.yaw) * t.speed, half: i === 1 ? COACH.mid : COACH.end, wide: COACH.wide, player: false, rail: true });
+    this.people.stops = [...this.world.streets.stops(), ...this.halts];
+    this.people.doors = this.doors();
     this.people.setPavements(this.world.pavements());
     this.horn = Math.max(0, this.horn - dt);
     if (dt > 0) this.people.update(Math.min(dt, 0.05), p.x, p.z, this.threats, this.horn > 0, this.crowd);
     if (this.people.walkers.length) this.crowd = false;
+    this.dogs.update(Math.min(dt, 0.05), this.people.walkers, this.threats);
     this.folk.update(this.camera.position);
+    this.pack?.update(this.camera.position);
     // Drivers see whoever is on the road.
     this.traffic.hazards.length = 1;
     this.strollers.length = 0;
     for (const w of this.people.walkers)
-      (w.pace === 'cross' || w.pace === 'run' || w.pace === 'down' ? this.traffic.hazards : this.strollers).push({ x: w.x, z: w.z, yaw: w.yaw, speed: w.speed, half: 0.3, radius: 0.35 });
+      (w.pace === 'cross' || w.pace === 'run' || w.pace === 'down' || w.pace === 'board' ? this.traffic.hazards : this.strollers).push({ x: w.x, z: w.z, yaw: w.yaw, speed: w.speed, half: 0.3, radius: 0.35 });
     this.afoot = this.traffic.hazards.length;
   }
 }
