@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { skyUniforms } from '../atmosphere';
 import type { NightLights } from '../NightLights';
+import { SURF, SURF_GLSL, surfaceUniforms } from '../surfaces';
 import { STYLE } from '../../map/build/mesh';
 
 const is = (s: keyof typeof STYLE) => `(vStyle == ${STYLE[s]}.0)`;
@@ -22,6 +23,21 @@ const FACADE = /* glsl */ `
   if (wallLike) {
     col *= 0.88 + 0.20 * stain.r;
     col *= 1.0 + (rough_.g - 0.5) * 0.10 * crisp;
+    bool rubble = ${is('stone')} || (church || brick) && grey, burnt = brick && !grey;
+    #ifdef STANDARD
+    // Photographed relief and wear; the colour stays that of the house.
+    float layer = burnt ? ${SURF.brick}.0 : rubble ? ${SURF.stone}.0 : timber ? ${SURF.boards}.0 : panel || office || ${is('hall')} ? ${SURF.concrete}.0 : ${SURF.plaster}.0;
+    float tile = burnt ? 1.08 : rubble ? 2.5 : timber ? 1.02 : panel || office ? 2.9 : 3.7;
+    vec2 wp = vec2(u, -v) / tile, wx = dFdx(wp), wy = dFdy(wp);
+    if (px < 0.35) {
+      wp.x += timber ? floor(wp.y * 6.0) * 0.37 : vSeed * 3.0;
+      vec4 face = surf(layer, wp, wx, wy);
+      float near_ = 1.0 - smoothstep(0.12, 0.35, px);
+      col *= mix(1.0, burnt ? mix(0.78 + 0.34 * stain.g, 1.0, 0.3) : face.z, near_ * (timber ? 0.75 : rubble ? 0.9 : 0.4));
+      if (burnt) { float mortar = 1.0 - smoothstep(0.10, 0.34, face.w); col = mix(col * mix(1.0, face.z, 0.3), vec3(0.34, 0.32, 0.30), mortar * 0.8 * near_); }
+      gPhoto = face.xy * near_ * (burnt ? 1.3 : rubble ? 1.5 : timber ? 2.6 : 1.5);
+    }
+    #else
     if (${is('hall')}) col *= 0.90 + 0.10 * mix(0.5, smoothstep(0.25, 0.4, abs(fract(u * 3.0) - 0.5)), crisp);
     if (${is('stone')} || (church || brick) && grey) {
       vec2 b = vec2(u / 0.9 + 0.5 * floor(mod(v / 0.42, 2.0)), v / 0.42), e = abs(fract(b) - 0.5);
@@ -37,6 +53,9 @@ const FACADE = /* glsl */ `
     if (timber) {
       float b = fract(v / 0.17);
       col *= 1.0 - 0.26 * crisp * (1.0 - smoothstep(0.0, 0.16, b)) + 0.05 * crisp * b;
+    }
+    #endif
+    if (timber) {
       float corner = 1.0 - band(u, 0.14, len - 0.14, px);
       col = mix(col, vec3(0.62, 0.60, 0.55), corner * 0.75);
     }
@@ -84,6 +103,8 @@ const FACADE = /* glsl */ `
     float glass = box(a, size, px) * open;
     float trim = box(a, size + (timber ? 0.13 : 0.10), px) * open * (office ? 0.0 : 1.0);
     col = mix(col, timber ? vec3(0.66, 0.65, 0.61) : col * 1.22, trim * 0.85);
+    gPhoto *= 1.0 - max(trim, glass);
+    gHigh = trim * (timber ? 0.03 : 0.045) - glass * (timber ? 0.05 : 0.12);
     // Frame, mullion and transom, then the pane set back in shade.
     vec2 pane = office ? vec2(size.x, size.y) : size - 0.055;
     float bars = box(a, pane, px);
@@ -105,6 +126,7 @@ const FACADE = /* glsl */ `
     col = mix(col, frameCol, glass);
     col = mix(col, inside, bars);
     gGloss = bars;
+    gHigh -= bars * (office ? 0.01 : 0.035);
     vec3 lamp = mix(vec3(1.0, 0.60, 0.26), vec3(1.0, 0.82, 0.56), dice);
     float far = 1.0 - crisp;
     gGlow = bars * mix(lit, mix(0.14, 0.48, uNight), far * 0.5) * lamp * (shop ? 0.9 : 0.62) * (0.85 + 0.2 * rough_.r);
@@ -149,6 +171,7 @@ const FACADE = /* glsl */ `
     // Snow on the sill
     float ledge = band(at.y, -size.y - 0.11, -size.y - 0.03, px) * (1.0 - smoothstep(size.x + 0.10, size.x + 0.10 + px, a.x)) * open;
     if (!office) col = mix(col, vec3(0.78, 0.83, 0.90), ledge * 0.9 * crisp);
+    if (!office) gHigh = max(gHigh, ledge * 0.07);
 
     if (door) {
       vec2 d = vec2(abs(at.x), v - mid);
@@ -158,6 +181,8 @@ const FACADE = /* glsl */ `
       wood *= 1.0 - 0.35 * crisp * band(d.y, 1.35, 1.42, px) - 0.3 * crisp * step(d.x, 0.012 + px);
       col = mix(col, vec3(0.45, 0.44, 0.41), jamb);
       col = mix(col, wood, leaf);
+      gHigh += jamb * 0.05 - leaf * 0.12 - leaf * 0.02 * band(abs(d.y - 0.75), -0.1, 0.45, px) * (1.0 - smoothstep(0.4, 0.4 + px, d.x));
+      gPhoto *= 1.0 - jamb;
       float light = box(vec2(d.x, abs(d.y - 1.78)), vec2(0.36, 0.22), px) * leaf;
       col = mix(col, vec3(0.05), light);
       gGlow += light * lamp * 0.4;
@@ -223,10 +248,12 @@ const FACADE = /* glsl */ `
       vec2 b = vec2(u / 0.24, v / 0.36);
       float roll = abs(fract(b.x) - 0.5) * 2.0;
       row = 1.0 - smoothstep(0.0, 0.22, fract(-b.y));
+      gHigh = (roll * roll * 0.045 - 0.03 * row) * near;
       col *= mix(1.0, (0.72 + 0.45 * roll) * (1.0 - 0.45 * row) * (0.80 + 0.4 * h21(floor(b))), near);
     } else {
       seam = 1.0 - smoothstep(0.03, 0.03 + px, abs(fract(u / 0.62) - 0.5) * 0.62);
       row = seam * 0.7;
+      gHigh = seam * 0.03 * near;
       col *= (1.0 - 0.35 * seam * near) * (0.86 + 0.28 * t.a);
     }
     col *= 0.80 + 0.35 * t.g;
@@ -237,6 +264,7 @@ const FACADE = /* glsl */ `
     vec3 cover = vec3(0.79, 0.845, 0.915) * (0.92 + 0.12 * t.r) * (1.0 - 0.16 * row * near * smoothstep(0.08, 0.3, steep));
     cover = mix(cover, mix(cover, col, 0.35), thin);
     col = mix(cover, col, bare);
+    gHigh = mix(gHigh * mix(0.35, 0.8, thin) + 0.05 + 0.05 * t.a * near, gHigh, bare);
   }
   if (${is('road')}) {
     // Bridge deck: u across from the middle, len = half width. Salted, like the streets below.
@@ -252,6 +280,7 @@ const FACADE = /* glsl */ `
 function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Texture, fence: boolean, rich: boolean): void {
   shader.uniforms.uNoise = { value: noise };
   shader.uniforms.uNight = skyUniforms.uNight;
+  if (rich) Object.assign(shader.uniforms, surfaceUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
       attribute vec4 tint; attribute vec4 wall; attribute vec2 foot;
@@ -264,13 +293,14 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
     .replace('#include <common>', `#include <common>
       uniform sampler2D uNoise;
       varying vec3 vTint; varying vec4 vWall; varying vec2 vPlan; flat varying vec2 vFoot; flat varying float vStyle; flat varying float vFloors; flat varying float vSeed;
+      vec2 gPhoto; float gHigh; ${rich ? SURF_GLSL : ''}
       vec3 gGlow; float gGloss; uniform float uNight;
       float h21(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + vSeed); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.7); }
       float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
       float box(vec2 a, vec2 h, float w) { vec2 s = 1.0 - smoothstep(h - w, h + w, a); return s.x * s.y; }`)
     .replace('#include <color_fragment>', `
       vec3 col = pow(vTint, vec3(2.2));
-      gGlow = vec3(0.0); gGloss = 0.0;
+      gGlow = vec3(0.0); gGloss = 0.0; gPhoto = vec2(0.0); gHigh = 0.0;
       ${fence ? `
       float fw = fwidth(vWall.x) * 7.0;
       float bar = abs(fract(vWall.x * 7.0) - 0.5);
@@ -279,6 +309,17 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms, noise: THREE.Te
       if (fw >= 0.8 && fract(gl_FragCoord.x * 0.5 + gl_FragCoord.y * 0.25) > 0.4) discard;` : FACADE}
       diffuseColor.rgb = col;`)
     .replace('#include <normal_fragment_maps>', rich && !fence ? `
+      // Relief of the wall: u runs along it, the picture's second axis points down.
+      if (gPhoto != vec2(0.0)) {
+        vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+        vec3 along = length(wn.xz) > 0.1 ? normalize(vec3(wn.z, 0.0, -wn.x)) : vec3(1.0, 0.0, 0.0);
+        normal = normalize(normal + mat3(viewMatrix) * (along * gPhoto.x - vec3(0.0, 1.0, 0.0) * gPhoto.y));
+      }
+      // Steps of the facade: reveals, sills, tiles.
+      vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+      float det = dot(sx, r1), flat_ = 1.0 - smoothstep(0.03, 0.10, fwidth(vWall.x) + fwidth(vWall.y));
+      vec3 lean = sign(det) * (clamp(dFdx(gHigh), -0.05, 0.05) * r1 + clamp(dFdy(gHigh), -0.05, 0.05) * r2) * flat_;
+      normal = normalize(abs(det) * normal - lean);
       // Old panes are never flat: each mirrors a little askew.
       if (gGloss > 0.5) normal = normalize(normal + (vec3(texture2D(uNoise, vWall.xy / 5.1 + vSeed).ra, 0.5) - 0.5) * 0.05);` : '')
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow * mix(0.55, 0.36, uNight);')

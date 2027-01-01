@@ -4,6 +4,7 @@ import { ICE_GLSL, ICE_ON_ROAD } from '../../map/ice';
 import { BANK_GLSL, BANK_SCALE, KERB_FACE, KERB_SCALE, LANE_SCALE, LOOSE_GLSL, WALK_SCALE } from '../../map/relief';
 import { SNOW_FIELD_GLSL } from '../../map/SnowField';
 import type { NightLights } from '../NightLights';
+import { SURF, SURF_GLSL, surfaceUniforms } from '../surfaces';
 
 /** Values every chunk shares. */
 export interface GroundShared {
@@ -49,7 +50,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   mat.customProgramCacheKey = () => `ground-${raised}-${rich}`;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, {
+    Object.assign(shader.uniforms, shared, surfaceUniforms, {
       uMask: { value: t.mask }, uRelief: { value: t.relief }, uGrid: { value: t.grid },
       uMaskScale: { value: new THREE.Vector2(1 / texelSize(maskSize, chunkSize), 1 / maskSize) },
     });
@@ -89,7 +90,8 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         uniform sampler2D uNoise;
         varying vec2 vLocal; varying vec2 vGround;
         float gRough; float gBump; float gShade;
-        vec2 gSlope; float gSelf;
+        vec2 gSlope; float gSelf; vec2 gPhoto;
+        ${rich ? SURF_GLSL : ''}
         ${RELIEF_GLSL}
         float edge(float d) { float w = max(fwidth(d), 0.03); return smoothstep(-w, w, d); }`)
       .replace('#include <color_fragment>', `
@@ -114,20 +116,37 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float snowUp = max(deep - loose, 0.0);                // stands above the ground: a bank or a heap
         float crumb = ${rich ? 'fine > 0.0 && churn > 0.01 ? textureGrad(uNoise, vGround / 1.27, dFdx(vGround) / 1.27, dFdy(vGround) / 1.27).a : 0.5' : 't2.a'};
 
+        // Photographed relief: wind-worn snow, trodden crust, tar, slabs, frozen soil.
+        vec4 fSnow = vec4(0.0, 0.0, 1.0, 0.5), fCrust = fSnow, fTar = fSnow, fSlab = fSnow, fSoil = fSnow;
+        ${rich ? `vec2 dx = dFdx(vGround), dy = dFdy(vGround);
+        if (px < 1.5) {
+          if (road < 0.3) fSnow = surfWide(${SURF.snow}.0, vGround / 2.9, mid, dx / 2.9, dy / 2.9);
+          if (px < 0.5) {
+            fCrust = surfWide(${SURF.crust}.0, vGround / 1.35, lump, dx / 1.35, dy / 1.35);
+            if (road > -0.1) fTar = surfWide(${SURF.asphalt}.0, vGround / 1.9, mid, dx / 1.9, dy / 1.9);
+            if (walk > -0.1) fSlab = surf(${SURF.pavers}.0, vGround / 3.0, dx / 3.0, dy / 3.0);
+            if (loose > 0.03 && deep < 0.04) fSoil = surf(${SURF.soil}.0, vGround / 1.6, dx / 1.6, dy / 1.6);
+          }
+        }` : ''}
+
         // Untouched snow: soft drifts, fine crystals.
-        vec3 snow = vec3(0.79, 0.84, 0.91) * (0.90 + 0.10 * mid + 0.07 * (grain - 0.5) * fine);
+        vec3 snow = vec3(0.79, 0.84, 0.91) * (0.90 + 0.10 * mid + 0.07 * (grain - 0.5) * fine) * mix(1.0, fSnow.z, 0.7);
+        gPhoto = mix(fSnow.xy * 2.4, fCrust.xy * 1.5, clamp(hard + churn, 0.0, 1.0));
         // Pressed snow is bluer and shines a little; broken snow has dark gaps between the lumps.
-        vec3 pressed = vec3(0.60, 0.645, 0.72) * (0.92 + 0.14 * lump);
+        vec3 pressed = vec3(0.60, 0.645, 0.72) * (0.92 + 0.14 * lump) * mix(1.0, fCrust.z, 0.8);
         vec3 col = mix(snow, pressed, hard * 0.75) * (1.0 - churn * 0.30 * smoothstep(0.55, 0.25, crumb));
         // Dug down to the frozen lawn.
-        col = mix(col, vec3(0.115, 0.105, 0.07) * (0.7 + 0.6 * grain), (1.0 - smoothstep(0.006, 0.028, deep)) * smoothstep(0.03, 0.06, loose));
+        float dug = (1.0 - smoothstep(0.006, 0.028, deep)) * smoothstep(0.03, 0.06, loose);
+        col = mix(col, vec3(0.115, 0.105, 0.07) * (0.7 + 0.6 * grain) * fSoil.z, dug);
+        gPhoto = mix(gPhoto, fSoil.xy * 1.6, dug);
         gRough = 0.92;
         gBump = (mid * 0.10 + lump * 0.05) * (1.0 - 0.8 * hard) + grain * 0.006;
 
         // Yards, lots and paths: trodden and ploughed, gravel on top.
         float p = edge(pave);
         vec3 trod = mix(vec3(0.50, 0.52, 0.56), vec3(0.70, 0.73, 0.78), smoothstep(0.25, 0.75, mid * 0.7 + lump * 0.3));
-        trod *= 0.93 + 0.14 * (grain - 0.5) * fine;
+        trod *= (0.93 + 0.14 * (grain - 0.5) * fine) * mix(1.0, fCrust.z, 0.7);
+        vec2 trodN = fCrust.xy * 1.3;
         gBump = mix(gBump, lump * 0.022 + grain * 0.004, p);
         // Thin loose snow, on yards and on streets nobody salts.
         vec3 powder = mix(vec3(0.72, 0.765, 0.83) * (0.90 + 0.13 * mid + 0.08 * (grain - 0.5) * fine), pressed * 0.93, hard * 0.8);
@@ -138,14 +157,19 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float w = edge(walk) * p;
         vec2 slab = vGround / 0.5, sj = abs(fract(slab) - 0.5);
         float joint = smoothstep(0.455, 0.485, max(sj.x, sj.y)) * (1.0 - smoothstep(0.02, 0.12, px));
-        vec3 stone = vec3(0.235, 0.232, 0.225) * (0.86 + 0.28 * t2.a) * (1.0 - 0.35 * joint);
+        ${rich ? 'joint = (1.0 - smoothstep(0.18, 0.42, fSlab.w)) * (1.0 - smoothstep(0.02, 0.12, px));' : ''}
+        vec3 stone = vec3(0.235, 0.232, 0.225) * (0.86 + 0.28 * t2.a) * (1.0 - 0.35 * joint) * fSlab.z;
         float clear = smoothstep(0.42, 0.72, mid * 0.55 + lump * 0.3 + slow * 0.25);
         float grit = step(0.80, stones) * fine;
         vec3 pathCol = mix(vec3(0.55, 0.57, 0.61) * (0.92 + 0.16 * lump), stone, clear * 0.8);
         pathCol = mix(pathCol, vec3(0.25, 0.19, 0.16), grit * 0.55);
+        // Snow stays longest in the joints.
+        pathCol = mix(pathCol, vec3(0.62, 0.65, 0.70), joint * clear * 0.75 * step(0.5, fine));
         trod = mix(trod, pathCol, w);
+        trodN = mix(trodN, mix(fCrust.xy, fSlab.xy * 1.4, clear), w);
         gBump -= joint * clear * w * 0.004;
         col = mix(col, trod, p * 0.95);
+        gPhoto = mix(gPhoto, trodN, p * (1.0 - dug));
         gRough = mix(gRough, 0.88, p);
 
         // Asphalt: stones, worn wheel paths, sealed cracks, old patches.
@@ -153,7 +177,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float track = lane + (mid - 0.5) * 0.35;
         float wheel = (1.0 - smoothstep(0.10, 0.58, abs(track - 0.76))) * (0.45 + 0.55 * smoothstep(0.25, 0.65, slow * 0.6 + lump * 0.4));
         float inLane = 1.0 - smoothstep(1.9, 2.4, lane);
-        vec3 tar = vec3(0.092, 0.093, 0.097) * (0.80 + 0.42 * slow) * (1.0 + (stones - 0.5) * 0.75 * fine);
+        vec3 tar = vec3(0.092, 0.093, 0.097) * (0.80 + 0.42 * slow) * (1.0 + (stones - 0.5) * 0.75 * fine) * mix(1.0, fTar.z, 1.6);
         float crack = t0.b * step(0.48, t1.a) * fine;
         float patch_ = ${rich ? 'smoothstep(0.80, 0.82, textureLod(uNoise, floor(vGround / vec2(3.1, 5.3)) / 37.0, 0.0).r)' : '0.0'};
         tar *= 1.0 - 0.28 * patch_ * step(0.35, slow);
@@ -177,6 +201,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         float ice = smoothstep(${(ICE_ON_ROAD - 0.05).toFixed(3)}, ${(ICE_ON_ROAD + 0.03).toFixed(3)}, n1);
         packed_ = mix(packed_, vec3(0.27, 0.36, 0.44), ice * 0.85);
         float packedRough = mix(mix(0.80, 0.55, wheel), 0.12, ice);
+        packed_ *= mix(1.0, fCrust.z, 0.7 * (1.0 - ice));
         packed_ = mix(packed_, powder, cover);
         packedRough = mix(packedRough, 0.9 - 0.25 * hard, cover);
 
@@ -187,6 +212,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         roadCol = mix(roadCol, mix(vec3(0.66, 0.69, 0.74), vec3(0.42, 0.42, 0.42), salt * 0.55) * (0.88 + 0.2 * grain), rim);
         col = mix(col, roadCol, r);
         gRough = mix(gRough, mix(packedRough, wetRough, salt), r);
+        gPhoto = mix(gPhoto, mix(mix(fCrust.xy * 1.1, fTar.xy * 2.0, thin) * (1.0 - ice), mix(fTar.xy * 2.2, fCrust.xy * 1.2, slush), salt), r);
         gBump = mix(gBump, stones * 0.0035 + lump * mix(0.018, 0.004, salt) + slush * salt * 0.012 + rim * 0.03, r);
 
         // Kerb stone: grey granite with a joint every metre, snow in patches on top.
@@ -207,6 +233,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         bankCol = mix(bankCol, pressed, hard * 0.6) * (1.0 - churn * 0.34 * smoothstep(0.6, 0.25, crumb) * fine);
         col = mix(col, bankCol, bank);
         gRough = mix(gRough, 0.94, bank);
+        gPhoto = mix(gPhoto, mix(fSnow.xy * 1.6, fCrust.xy * 2.2, 0.35 + 0.65 * max(churn, dirt)), bank);
         gBump = mix(gBump, mid * 0.10 + lump * 0.02 + t2.a * 0.02 + grain * 0.005, bank);
 
         // Lake ice with wind-blown snow
@@ -217,6 +244,7 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
           col = mix(mix(vec3(0.76, 0.81, 0.88) * (0.92 + 0.12 * mid), pressed, hard * 0.8) * (1.0 - churn * 0.25 * smoothstep(0.55, 0.25, crumb)), ice_, bare);
           gBump = mix(gBump, grain * 0.002, bare);
           gRough = mix(0.8, 0.16, bare);
+          gPhoto = mix(mix(fSnow.xy * 2.0, fCrust.xy * 1.4, max(hard, churn)), vec2(0.0), bare);
         }
 
         // Rails: sleepers and ballast off the street, bare steel everywhere
@@ -248,7 +276,8 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         vec2 slope = vec2(jy.y * hb.x - jx.y * hb.y, jx.x * hb.y - jy.x * hb.x) * sign(jd) / max(abs(jd), 1e-9);
         slope += gSlope;
         slope *= min(1.0, 3.0 / max(length(slope), 1e-4));
-        normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y) * fine);`)
+        slope = slope * fine - gPhoto;
+        normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));`)
       // Alpha tells the post pass how much this spot mirrors.
       // Alpha carries the wetness to the reflection pass. Without that pass it would make holes in the page.
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${rich ? 'gl_FragColor.a = 1.0 - smoothstep(0.62, 0.14, gRough);' : ''}`);

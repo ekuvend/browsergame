@@ -30,6 +30,27 @@ export const NIGHT_GLSL = /* glsl */ `
             }
           }
           return sum;
+        }
+        /** What mist at a point throws back of it, seen from anywhere. */
+        vec3 nightAir(vec3 at) {
+          vec3 sum = vec3(0.0);
+          if (uLampAt.w > 0.0) {
+            vec2 l = texture2D(uLamps, (at.xz - uLampAt.xy) * uLampAt.z + 0.5).xy; float up = at.y - l.y;
+            // Under the mast the cone is narrow at the top and wide at the foot.
+            float cone = pow(clamp(l.x, 0.0, 1.5), 1.0 + clamp(up, 0.0, 9.0) * 0.28);
+            sum += vec3(1.0, 0.72, 0.43) * cone * uLampAt.w * 0.55 * smoothstep(9.0, 7.0, up) * step(-1.0, up);
+          }
+          if (uBeamOn > 0.0) {
+            vec3 to = at - uBeamPos; float d = length(to); vec3 r = to / max(d, 1e-3); float ahead = dot(r, uBeamDir);
+            if (ahead > 0.3) {
+              float x = dot(r, cross(uBeamDir, uBeamUp)) / ahead, y = dot(r, uBeamUp) / ahead;
+              float e = (exp(-x * x * 2.6) * 0.55 + exp(-pow(x - 0.05, 2.0) * 22.0)) * (1.0 - smoothstep(-0.02, 0.06, y - max(x, 0.0) * 0.13)) * smoothstep(-0.62, -0.05, y);
+              sum += vec3(1.0, 0.86, 0.66) * uBeamOn * e * 0.5 / (0.5 + d * d * 0.012);
+            }
+            vec3 past = at - uBeamPos + uBeamDir * 4.6;
+            sum += uTail * step(0.0, -dot(past, uBeamDir)) * 0.25 / (0.4 + dot(past, past));
+          }
+          return sum;
         }`;
 
 const SIZE = 512, CELL = 2, SPAN = SIZE * CELL;

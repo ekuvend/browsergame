@@ -12,6 +12,7 @@ import { Keyboard, type Action, type InputDevice } from '../input/InputSystem';
 import { World } from '../map/World';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Environment } from '../render/Environment';
+import type { Movers } from '../render/post/Movers';
 import { PostPipeline } from '../render/PostPipeline';
 import { RearView } from '../render/RearView';
 import { QualityGovernor } from '../render/QualityGovernor';
@@ -51,6 +52,9 @@ export class Game {
   private town!: Town;
   private rear!: RearView;
   private time = 0;
+  private ground = { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(Infinity, 0, 0), shiny: false };
+  private slope = new THREE.Vector3();
+  private shinyTimer = 0;
   private spawn = 0;
   private safe: SafeSpot[] = [];
   private safeTimer = 0;
@@ -84,14 +88,15 @@ export class Game {
     this.rear = new RearView(M3, view.seat, view.materials.trim, !!this.quality.post, this.quality.mirrors);
     view.cockpit.add(this.rear.group);
     this.chase = new ChaseCamera(this.camera, this.vehicle, this.physics.world, view.eye);
-    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night));
+    const env = (this.env = new Environment(this.scene, this.camera, this.quality, this.renderer, this.world.night, baseUrl));
     this.tracks = new TyreTracks(this.vehicle, env.air, this.world.night);
     const spray = new SnowSpray(this.vehicle, env.air, this.world.night);
     this.vapour = new Vapour(this.vehicle, env.air, this.world.night);
     this.scene.add(view.group, this.vapour.mesh, this.tracks.mesh, spray.points, clods.mesh);
     const { paint, chrome, rim, headlight, glass } = view.materials;
     env.polish([paint, chrome, rim, headlight, glass]);
-    if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post);
+    if (this.quality.post) this.post = new PostPipeline(this.renderer, this.quality.post, env.shadows, this.world.night, this.world.noise);
+    this.post?.mirror?.hidden.push(env.flakes, spray.points, clods.mesh);
     this.sound = new CarSound(this.vehicle, () => this.loop.paused);
     this.events.on('impact', ({ speed }) => this.sound.impact(speed));
     this.device = new Keyboard(window, (a) => this.act(a));
@@ -154,6 +159,37 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
+  /** What moves by itself, for the motion blur. */
+  private trackMovers(m: Movers): void {
+    m.begin();
+    this.view.movers((key, pose, half, middle) => m.add(key, pose, half, middle));
+    this.town.movers(this.camera.position, (key, pose, half, middle) => m.add(key, pose, half, middle));
+    m.end();
+  }
+
+  /** Plane of the road under the car, and whether anything around here mirrors. */
+  private groundNow(dt: number) {
+    const g = this.ground, { position: p, heading: a, wheels } = this.vehicle, w = this.world;
+    const touching = wheels.filter((q) => q.grounded), y = touching.length ? touching.reduce((s, q) => s + q.contact.y - q.lift, 0) / touching.length : w.height(p.x, p.z);
+    const fx = Math.sin(a), fz = -Math.cos(a), R = 9, level = Math.abs(y - w.height(p.x, p.z)) < 0.5;
+    const rise = (x: number, z: number) => (level ? (w.height(p.x + x * R, p.z + z * R) - w.height(p.x - x * R, p.z - z * R)) / (2 * R) : 0);
+    const along = rise(fx, fz), across = rise(-fz, fx), k = Math.min(1, dt * 8) || 1;
+    this.slope.set(-along * fx + across * fz, 1, -along * fz - across * fx).normalize();
+    if (g.point.distanceToSquared(p) > 100) g.normal.copy(this.slope);
+    else g.normal.lerp(this.slope, k).normalize();
+    g.point.set(p.x, y, p.z);
+    // Look around twice a second.
+    if ((this.shinyTimer -= dt) <= 0) {
+      this.shinyTimer = 0.5;
+      g.shiny = false;
+      for (let i = 0; i < 24 && !g.shiny; i++) {
+        const r = 2 + (i % 4) * 7, t = i * 0.7854 + a, s = w.surfaceAt(p.x + Math.sin(t) * r, y, p.z - Math.cos(t) * r).name;
+        g.shiny = s === 'wet asphalt' || s === 'ice';
+      }
+    }
+    return g;
+  }
+
   private render(dt: number): void {
     if (!this.pendingSpawn) this.governor.frame(dt);
     this.renderer.info.reset();
@@ -164,8 +200,8 @@ export class Game {
     }
     if (this.post) {
       this.post.far = this.world.viewRadius;
-      this.post.haze = this.env.now.haze;
-      this.post.render(this.scene, this.camera, this.env.now.exposure, this.time);
+      this.trackMovers(this.post.movers);
+      this.post.render(this.scene, this.camera, { sky: this.env.now, time: this.time, dt: this.loop.paused ? 0 : dt, ground: this.groundNow(dt) });
     } else {
       this.renderer.toneMappingExposure = this.env.now.exposure;
       this.renderer.render(this.scene, this.camera);

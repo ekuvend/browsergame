@@ -13,6 +13,7 @@ import { createPaintMaterial } from '../render/materials/paint';
 import { createSmokeMaterial } from '../fx/ChimneySmoke';
 import { NightLights, type LampSpot } from '../render/NightLights';
 import { createNoiseTexture } from '../render/noise';
+import { loadSurfaces } from '../render/surfaces';
 import type { SnowGround } from '../vehicle/snow';
 import { createStructureMaterials } from '../render/materials/structure';
 import type { BuiltChunk } from './build/chunk';
@@ -87,9 +88,17 @@ export class World implements System, SnowGround {
   }
 
   static async load(baseUrl: string, scene: THREE.Scene, physics: PhysicsWorld, quality: Quality): Promise<World> {
-    const [res, fleet] = await Promise.all([fetch(`${baseUrl}manifest.json`), loadFleet(`${baseUrl}../cars/fleet.glb`)]);
+    const [res, fleet] = await Promise.all([
+      fetch(`${baseUrl}manifest.json`), loadFleet(`${baseUrl}../cars/fleet.glb`),
+      quality.post ? loadSurfaces(`${baseUrl}../textures/surfaces.webp`, quality.anisotropy) : null,
+    ]);
     if (!res.ok) throw new Error(`World manifest: ${res.status}`);
     return new World(withOwnProps(await res.json()), baseUrl, scene, physics, quality, fleet);
+  }
+
+  /** Tiling noise every shader shares. */
+  get noise(): THREE.Texture {
+    return this.ground.uNoise.value;
   }
 
   get stats() {

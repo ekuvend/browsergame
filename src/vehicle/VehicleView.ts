@@ -38,6 +38,8 @@ export class VehicleView {
   readonly cockpit = new THREE.Group();
   private inside = false;
   private turn = 0;
+  private half = new THREE.Vector3();
+  private middle = new THREE.Vector3();
 
   /** Soft contact shadow. The sun shadow is missing in shade; this is not. */
   private contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
@@ -159,6 +161,14 @@ export class VehicleView {
     beam.uBeamDir.value.set(0, 0, -1).applyQuaternion(this.group.quaternion);
     beam.uBeamUp.value.set(0, 1, 0).applyQuaternion(this.group.quaternion);
     this.gauges.update(on ? this.night : 0);
+  }
+
+  /** Boxes around the body and each wheel, for the motion blur. */
+  movers(add: (key: object, pose: THREE.Matrix4, half: THREE.Vector3, middle: THREE.Vector3) => void): void {
+    const { body: b, comHeight, wheel } = this.vehicle.spec;
+    this.group.updateWorldMatrix(true, true);
+    add(this.group, this.group.matrixWorld, this.half.set(b.width / 2 + 0.16, 0.72, b.length / 2 + 0.06), this.middle.set(0, 0.82 - comHeight, this.shell.position.z));
+    for (const g of this.wheels) add(g, g.matrixWorld, this.half.set(0.15, wheel.radius + 0.01, wheel.radius + 0.01), this.middle.set(0, 0, 0));
   }
 
   /** Snow the car collects. dt = 0 while the game is paused. */

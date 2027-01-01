@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import type { Quality } from '../config/quality';
 import type { System } from '../engine/Loop';
 import { NIGHT_GLSL, type NightLights } from './NightLights';
+import { SunShadows } from './SunShadows';
 import { CLOUD_GLSL, SKIES, SKY_GLSL, skyUniforms, type Sky } from './atmosphere';
 
-const SHADOW_HALF = 120;
 /** Seconds from one time of day to the next. */
 const TURN = 5;
 
 type Numeric = Exclude<keyof Sky, 'name'>;
-const FIELDS: Numeric[] = ['sunHeight', 'sunBearing', 'sun', 'sunPower', 'horizon', 'zenith', 'town', 'clouds', 'night', 'exposure', 'haze', 'snowfall'];
+const FIELDS: Numeric[] = ['sunHeight', 'sunBearing', 'sun', 'sunPower', 'horizon', 'zenith', 'town', 'photo', 'tint', 'clouds', 'night', 'exposure', 'haze', 'mist', 'snowfall', 'shade', 'light', 'colour', 'contrast'];
 
 /** Sun, sky, reflections of the sky, falling snow and the open sea. */
 export class Environment implements System {
@@ -18,14 +18,17 @@ export class Environment implements System {
   private from: Sky = structuredClone(SKIES[0]);
   private to = 0;
   private mix = 1;
-  private sun = new THREE.DirectionalLight(0xffffff, 1);
+  private photos = false;
+  private sun: THREE.DirectionalLight;
+  readonly shadows: SunShadows;
   private hemi: THREE.HemisphereLight | null = null;
   private sky: THREE.Mesh;
   private dome: THREE.Mesh;
   private sea: THREE.Mesh;
-  private flakes: THREE.Points;
+  readonly flakes: THREE.Points;
   private fog: THREE.Fog | null = null;
   private focus = new THREE.Vector3();
+  private ahead = new THREE.Vector3();
   private pmrem: THREE.PMREMGenerator;
   private small = new THREE.Scene();
   private floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
@@ -36,23 +39,18 @@ export class Environment implements System {
   /** Light that hangs in the air: what flakes and snow dust are lit by. */
   readonly air = { value: new THREE.Color() };
 
-  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer, private night: NightLights) {
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera, private quality: Quality, renderer: THREE.WebGLRenderer, private night: NightLights, baseUrl: string) {
     if (!quality.post) {
       scene.fog = this.fog = new THREE.Fog(0xffffff, 60, quality.viewRadius);
       scene.add((this.hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1)));
     }
-    const s = this.sun;
-    s.castShadow = true;
-    s.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
-    Object.assign(s.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 700 });
-    s.shadow.bias = -0.0008;
-    s.shadow.normalBias = 0.12;
-    scene.add(s, s.target);
+    this.shadows = new SunShadows(scene, quality.shadowSize, quality.shadows);
+    this.sun = this.shadows.sun;
 
     const material = (disc: number) => new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       uniforms: { ...skyUniforms, uDisc: { value: disc } },
-      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
+      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; }',
       fragmentShader: `varying vec3 d; uniform float uDisc; ${SKY_GLSL} ${CLOUD_GLSL}
         void main() {
           gl_FragColor = vec4(fullSky(normalize(d), uDisc), 1.0);
@@ -82,6 +80,27 @@ export class Environment implements System {
     scene.add(this.flakes);
     this.apply();
     this.reflect();
+    void this.loadPhotos(renderer, `${baseUrl}textures/`);
+  }
+
+  /** The drawn sky stands in until the photos are here, and for good if they never come. */
+  private async loadPhotos(renderer: THREE.WebGLRenderer, url: string): Promise<void> {
+    const loader = new THREE.TextureLoader();
+    try {
+      const [day, dusk] = await Promise.all(['sky_day.webp', 'sky_dusk.webp'].map((f) => loader.loadAsync(url + f)));
+      for (const t of [day, dusk]) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        renderer.initTexture(t);
+      }
+      skyUniforms.uSkyDay.value = day;
+      skyUniforms.uSkyDusk.value = dusk;
+      this.photos = true;
+      this.apply();
+      this.reflect();
+    } catch (e) {
+      console.warn('No sky photos', e);
+    }
   }
 
   get name(): string {
@@ -115,7 +134,7 @@ export class Environment implements System {
     const a = this.from, b = SKIES[this.to], t = k * k * (3 - 2 * k);
     for (const f of FIELDS) {
       const x = a[f], y = b[f];
-      if (Array.isArray(x) && Array.isArray(y)) (this.now[f] as number[]) = x.map((v, i) => v + (y[i] - v) * t);
+      if (Array.isArray(x) && Array.isArray(y)) (this.now as unknown as Record<string, number[]>)[f] = x.map((v, i) => v + (y[i] - v) * t);
       else (this.now[f] as number) = (x as number) + ((y as number) - (x as number)) * t;
     }
   }
@@ -127,6 +146,10 @@ export class Environment implements System {
     u.uHorizon.value.set(...n.horizon);
     u.uZenith.value.set(...n.zenith);
     u.uTown.value.set(...n.town);
+    u.uSkyTint.value.set(...n.tint);
+    const morning = (this.mix < 1 && this.from.photo[1] > 0 ? this.from : SKIES[this.to]).sunBearing < 180;
+    const ready = this.photos ? 1 : 0;
+    u.uPhoto.value.set(n.photo[0] * ready, n.photo[1] * ready, Math.atan2(u.uSunDir.value.x, -u.uSunDir.value.z), morning ? -1 : 1);
     u.uClouds.value = n.clouds;
     u.uNight.value = n.night;
     this.sun.color.setRGB(...n.sun);
@@ -209,17 +232,14 @@ export class Environment implements System {
       this.stale += dt;
       if (this.stale > 0.4 || this.mix === 1) this.reflect();
     }
-    // Move the shadow box in whole texels, or shadow edges crawl.
-    const step = (SHADOW_HALF * 2) / this.quality.shadowSize * 8;
-    const snap = (v: number) => Math.round(v / step) * step;
-    this.sun.target.position.set(snap(this.focus.x), snap(this.focus.y), snap(this.focus.z));
-    this.sun.position.copy(this.sun.target.position).addScaledVector(skyUniforms.uSunDir.value, 350);
+    this.shadows.update(this.focus, this.camera.getWorldDirection(this.ahead), skyUniforms.uSunDir.value);
     this.sea.position.x = this.camera.position.x;
     this.sea.position.z = this.camera.position.z;
   }
 
   dispose(): void {
-    this.scene.remove(this.sky, this.sea, this.flakes, this.sun);
+    this.scene.remove(this.sky, this.sea, this.flakes);
+    this.shadows.dispose(this.scene);
     this.mirror?.dispose();
     this.pmrem.dispose();
   }

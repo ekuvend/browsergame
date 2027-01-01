@@ -10,7 +10,7 @@ import type { Hazard } from './Traffic';
 import { Traffic } from './Traffic';
 import { mayWalk } from './signals';
 import { SnowPrints } from './SnowPrints';
-import { TrafficBodies } from './TrafficBodies';
+import { bodyOf, TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
 
 /** Figure pack the player may put next to the car model. */
@@ -32,6 +32,7 @@ export class Town {
   /** The player leaned on the horn. */
   horn = 0;
   private look = new THREE.Vector3();
+  private box = { pose: new THREE.Matrix4(), half: new THREE.Vector3(), middle: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion(), at: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1) };
   private fresh = true;
   private crowd = true;
   private wait = 0;
@@ -111,6 +112,21 @@ export class Town {
     this.bodies.assign(p.x, p.z);
     this.cars.update(dt, this.camera.position, night);
     if (dt > 0) this.prints.update(Math.min(dt, 0.05), p.x, p.z, this.traffic.drivers, this.people.walkers, this.solids());
+  }
+
+  /** Boxes around cars and people near the eye, for the motion blur. */
+  movers(eye: THREE.Vector3, add: (key: object, pose: THREE.Matrix4, half: THREE.Vector3, middle: THREE.Vector3) => void): void {
+    const { pose, half, middle, euler, turn, at, one } = this.box;
+    for (const d of this.traffic.drivers) {
+      if (Math.hypot(d.x - eye.x, d.z - eye.z) > 90) continue;
+      const size = this.world.fleet[bodyOf(d.dice)].half, tilt = this.bodies.wrecks.get(d);
+      turn.copy(tilt ?? turn.setFromEuler(euler.set(d.pitch, -d.yaw, 0, 'YXZ')));
+      add(d, pose.compose(at.set(d.x, d.y, d.z), turn, one), half.set(size.x + 0.08, size.y, size.z + 0.06), middle.set(0, size.y + 0.05, 0));
+    }
+    for (const w of this.people.walkers) {
+      if (Math.hypot(w.x - eye.x, w.z - eye.z) > 40) continue;
+      add(w, pose.compose(at.set(w.x, w.y, w.z), turn.setFromEuler(euler.set(0, -w.yaw, 0, 'YXZ')), one), half.set(0.4, 0.95, 0.5), middle.set(0, 1, 0));
+    }
   }
 
   private *solids() {
