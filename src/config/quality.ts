@@ -30,14 +30,14 @@ export interface Quality {
 
 export const QUALITY: Record<string, Quality> = {
   low: {
-    name: 'low', viewRadius: 550, maskSize: 256, shadowSize: 1024, maxPixelRatio: 1, snowflakes: 1500, detail: [[24, 32], [64, 16]], snowField: 512, richGround: false, anisotropy: 1, parked: { near: 22, far: 220 }, life: { cars: 14, people: 24 }, mirrors: { width: 640, samples: 0, every: 3, far: 180 }, post: null,
+    name: 'low', viewRadius: 550, maskSize: 256, shadowSize: 1024, maxPixelRatio: 1, snowflakes: 1500, detail: [[7, 64], [26, 32], [64, 16]], snowField: 512, richGround: false, anisotropy: 1, parked: { near: 22, far: 220 }, life: { cars: 14, people: 24 }, mirrors: { width: 640, samples: 0, every: 3, far: 180 }, post: null,
   },
   medium: {
-    name: 'medium', viewRadius: 900, maskSize: 512, shadowSize: 2048, maxPixelRatio: 1, snowflakes: 4000, detail: [[14, 64], [40, 32], [84, 16]], snowField: 1024, richGround: true, anisotropy: 4, parked: { near: 40, far: 420 }, life: { cars: 26, people: 60 }, mirrors: { width: 1024, samples: 2, every: 2, far: 240 },
+    name: 'medium', viewRadius: 900, maskSize: 512, shadowSize: 2048, maxPixelRatio: 1, snowflakes: 4000, detail: [[8, 128], [20, 64], [44, 32], [84, 16]], snowField: 1024, richGround: true, anisotropy: 4, parked: { near: 40, far: 420 }, life: { cars: 26, people: 60 }, mirrors: { width: 1024, samples: 2, every: 2, far: 240 },
     post: { samples: 4, aoDirections: 3, aoSteps: 3, reflectionSteps: 14, bloomLevels: 5 },
   },
   high: {
-    name: 'high', viewRadius: 1400, maskSize: 512, shadowSize: 4096, maxPixelRatio: 2, snowflakes: 8000, detail: [[24, 64], [64, 32], [150, 16]], snowField: 1024, richGround: true, anisotropy: 8, parked: { near: 65, far: 600 }, life: { cars: 38, people: 110 }, mirrors: { width: 1536, samples: 4, every: 1, far: 320 },
+    name: 'high', viewRadius: 1400, maskSize: 512, shadowSize: 4096, maxPixelRatio: 2, snowflakes: 8000, detail: [[18, 128], [36, 64], [72, 32], [150, 16]], snowField: 1024, richGround: true, anisotropy: 8, parked: { near: 65, far: 600 }, life: { cars: 38, people: 110 }, mirrors: { width: 1536, samples: 4, every: 1, far: 320 },
     post: { samples: 4, aoDirections: 4, aoSteps: 5, reflectionSteps: 26, bloomLevels: 6 },
   },
 };

@@ -11,7 +11,7 @@ const POOL = 24;
 const REACH = 30;
 
 /** One solid car. `cars` and `at` say which one it stands for. */
-interface Slot { body: RAPIER.RigidBody; shell: RAPIER.Collider; cars: Float32Array | null; at: number; ox: number; oz: number; high: number }
+interface Slot { body: RAPIER.RigidBody; shell: RAPIER.Collider; cars: Float32Array | null; at: number; ox: number; oz: number; high: number; half: { x: number; y: number; z: number } }
 
 interface Batch { mesh: THREE.InstancedMesh; dress: THREE.InstancedBufferAttribute; used: number }
 
@@ -52,8 +52,13 @@ export class ParkedCars {
       // Free to move, but asleep until something runs into it.
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, -500 - i * 9, 0).setGravityScale(0).setLinearDamping(0.35).setAngularDamping(0.8).setSleeping(true));
       const shell = world.createCollider(RAPIER.ColliderDesc.cuboid(0.8, 0.5, 2).setMass(1300).setFriction(0.45).setRestitution(0.08).setCollisionGroups(SOLID_GROUPS), body);
-      this.pool.push({ body, shell, cars: null, at: 0, ox: 0, oz: 0, high: 0 });
+      this.pool.push({ body, shell, cars: null, at: 0, ox: 0, oz: 0, high: 0, half: fleet[0].half });
     }
+  }
+
+  /** Those that have been hit and slide. */
+  *loose() {
+    for (const s of this.pool) if (s.cars && !s.body.isSleeping()) yield s;
   }
 
   /** Writes back where pushed cars have slid to. */
@@ -124,7 +129,7 @@ export class ParkedCars {
         continue;
       }
       const h = c.car.half.y;
-      Object.assign(s, { cars: c.cars, at: c.at, ox: c.ox, oz: c.oz, high: h + 0.02 });
+      Object.assign(s, { cars: c.cars, at: c.at, ox: c.ox, oz: c.oz, high: h + 0.02, half: c.car.half });
       this.p.set(0, s.high, 0).applyQuaternion(c.q);
       s.shell.setHalfExtents({ x: c.car.half.x, y: h, z: c.car.half.z });
       s.body.setTranslation({ x: c.x + this.p.x, y: c.y + this.p.y, z: c.z + this.p.z }, false);

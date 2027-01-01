@@ -1,124 +1,116 @@
 import * as THREE from 'three';
-import { PACKED_SHARE } from '../map/relief';
-import type { GroundShape } from '../map/SurfaceSampler';
+import { PHYSICS } from '../config/game';
+import type { Blade, SnowField } from '../map/SnowField';
 import type { VehicleSpec } from './VehicleSpec';
 
 /** What the car needs to know about snow. World is one; tests bring their own. */
 export interface SnowGround {
-  shapeAt(x: number, y: number, z: number, out: GroundShape): GroundShape;
-  snow: {
-    change(x: number, z: number): number;
-    press(x: number, z: number, radius: number, depth: number): void;
-    heap(x: number, z: number, radius: number, amount: number, top: number): void;
-  };
+  snow: SnowField;
+  /** False on a bridge: the snow lies below it. */
+  onGround(x: number, y: number, z: number): boolean;
 }
 
-/** Result of one probe, metres above the drawn 4 m ground grid. */
-export interface SnowProbe {
-  /** Where a tyre ends up. */
-  floor: number;
-  /** Top of the snow. */
-  top: number;
-  /** Snow the tyre has to push through. */
-  soft: number;
-  /** All the snow there ever was at this point. */
-  full: number;
-}
-
-/** Snow pushed by the body: strength when slow, N/m2, and drag of moving mass. */
-const CRUSH = 7000;
+/** Work to break settled snow and to shove loose snow, J per m3 (= N/m2). */
+const BREAK = 9000, SHOVE = 2600;
+/** Fresh snow in a bank, kg/m3. */
 const DENSITY = 190;
-/** Snow in the way of a tyre, N per m2 of cut. */
-const RUT = 24000;
+/** Work to press a rut, J per m3. */
+const RUT = 16000;
+/** What packed snow under the floor carries, N/m2, and how it drags. */
+const BEARING = 26000, BELLY_DRAG = 0.13;
 /** The most that snow may slow the car, m/s2. Keeps a bank from being a wall. */
 const MAX_BRAKING = 17;
+/** Forces from single cells are spread over this time, s. */
+const EVEN = 0.035;
+/** Lowest part of the bumpers above the road, m. */
+const SILL = 0.19;
 
-interface Point { at: THREE.Vector3; out: THREE.Vector3; area: number }
-
-/** Deep snow against tyres and body. Costs a few texture reads per step. */
+/** Deep snow against tyres and body. */
 export class SnowContact {
-  private shape: GroundShape = { hard: 0, bank: 0, loose: 0 };
-  private points: Point[] = [];
-  private p = new THREE.Vector3();
-  private dir = new THREE.Vector3();
-  private probe: SnowProbe = { floor: 0, top: 0, soft: 0, full: 0 };
+  private under = { floor: 0, depth: 0, packed: 0 };
+  private blade: Blade;
+  private at = new THREE.Vector3();
+  private f = new THREE.Vector3();
+  /** Work still to be paid to the snow, J: body, then each wheel. */
+  private debt = 0;
+  private ruts = [0, 0, 0, 0];
   /** Snow moved in the last step, 0..1. For spray and sound. */
   shoved = 0;
   readonly shovedAt = new THREE.Vector3();
+  /** Cubic metres moved per second, for the spray. */
+  flow = 0;
+  /** Share of the weight that lies on snow. */
+  aground = 0;
 
   constructor(private ground: SnowGround, private spec: VehicleSpec) {
-    // Lower edge of the body, all around.
-    const { width: w, length: l } = spec.body, low = 0.2 - spec.comHeight;
-    const add = (x: number, z: number, ox: number, oz: number, area: number) =>
-      this.points.push({ at: new THREE.Vector3(x, low, z), out: new THREE.Vector3(ox, 0, oz), area });
-    for (const s of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) add((i / 2) * (w / 2 - 0.1), s * (l / 2 - 0.08), 0, s, w / 5);
-      for (const z of [-1.2, 0, 1.2]) add(s * (w / 2 - 0.05), z, s, 0, l / 3);
-    }
+    this.blade = { x: 0, y: 0, z: 0, right: new THREE.Vector3(), forward: new THREE.Vector3(), halfWidth: spec.body.width / 2, halfLength: spec.body.length / 2, vx: 0, vz: 0, turn: 0 };
   }
 
-  read(x: number, y: number, z: number, out: SnowProbe = this.probe): SnowProbe {
-    const s = this.ground.shapeAt(x, y, z, this.shape), full = s.bank + s.loose;
-    const now = full || s.hard ? Math.max(0, full + this.ground.snow.change(x, z)) : Math.max(0, this.ground.snow.change(x, z));
-    const packed = full * PACKED_SHARE;
-    out.full = full;
-    out.soft = Math.max(0, now - packed);
-    out.floor = s.hard - s.loose + Math.min(now, packed);
-    out.top = s.hard - s.loose + now;
-    return out;
+  clear(): void {
+    this.debt = this.shoved = this.flow = this.aground = 0;
+    this.ruts.fill(0);
   }
 
   /** Lift of the contact point under a round tyre, and the slope it rolls up. */
   tyre(x: number, y: number, z: number, fx: number, fz: number, out: { lift: number; slope: number; soft: number }): void {
+    out.lift = out.slope = out.soft = 0;
+    if (!this.ground.onGround(x, y, z)) return;
     // A tyre touches a kerb before its centre is above it.
-    const R = this.spec.wheel.radius, a = R * 0.6, drop = R - Math.sqrt(R * R - a * a);
-    const mid = this.read(x, y, z), at = mid.floor;
-    out.soft = mid.soft;
-    const front = this.read(x + fx * a, y, z + fz * a).floor - drop, back = this.read(x - fx * a, y, z - fz * a).floor - drop;
+    const R = this.spec.wheel.radius, a = R * 0.6, drop = R - Math.sqrt(R * R - a * a), { snow } = this.ground, u = this.under;
+    snow.read(x, z, u);
+    const at = u.floor + u.packed;
+    out.soft = u.depth - u.packed;
+    snow.read(x + fx * a, z + fz * a, u);
+    const front = u.floor + u.packed - drop;
+    snow.read(x - fx * a, z - fz * a, u);
+    const back = u.floor + u.packed - drop;
     out.lift = Math.max(at, front, back);
     out.slope = Math.min(0.5, Math.max(-0.5, front > at ? (front - at) / a : back > at ? (at - back) / a : (front - back) / (2 * a)));
   }
 
-  /** Drag of a tyre that cuts through snow, N. Presses the rut as well. */
-  rut(x: number, y: number, z: number, wide: number): number {
-    const s = this.read(x, y, z);
-    if (s.soft < 0.004) return 0;
-    const depth = s.soft;
-    this.ground.snow.press(x, z, wide / 2 + 0.03, s.full * (1 - PACKED_SHARE));
-    return Math.min(depth, 0.35) * wide * RUT;
+  /** Drag of a tyre that cuts through snow, N. Presses the rut as well. `slip` = how fast it spins free, m/s. */
+  rut(wheel: number, x: number, z: number, fx: number, fz: number, speed: number, slip: number, dt: number): number {
+    const gone = this.ground.snow.roll(x, z, fx, fz, this.spec.wheel.width, Math.max(0, Math.abs(slip) - 1.5) * 0.016 * dt);
+    this.ruts[wheel] += gone * RUT;
+    const pay = this.ruts[wheel] * (1 - Math.exp(-dt / EVEN));
+    this.ruts[wheel] -= pay;
+    return Math.min(2600, pay / (Math.max(speed, 0.4) * dt));
   }
 
   /** Body against deep snow. `push` gets a force and the point it acts on. */
-  body(position: THREE.Vector3, rotation: THREE.Quaternion, velocityAt: (r: THREE.Vector3) => THREE.Vector3,
-       push: (f: THREE.Vector3, at: THREE.Vector3) => void): void {
-    this.shoved = 0;
-    let budget = this.spec.mass * MAX_BRAKING;
-    for (const { at, out, area } of this.points) {
-      const p = this.p.copy(at).applyQuaternion(rotation), d = this.dir.copy(out).applyQuaternion(rotation);
-      const v = velocityAt(p), into = v.x * d.x + v.z * d.z, speed = Math.hypot(v.x, v.z);
-      const vx = v.x, vz = v.z;
-      p.add(position);
-      if (into < 0.05) continue;
-      // The grid height under the point is what the wheels report through `floorY`.
-      const s = this.read(p.x, this.floorY, p.z), deep = this.floorY + s.top - p.y;
-      if (deep < 0.02) continue;
-      const cut = Math.min(deep, 0.8) * area;
-      const force = Math.min(budget, cut * (CRUSH * Math.min(1, speed) + DENSITY * into * into) * (into / speed));
-      budget -= force;
-      const left = Math.max(0, s.top - deep - (s.floor - Math.min(s.full * PACKED_SHARE, s.full)));
-      // Behind the point, so it always meets fresh snow.
-      this.ground.snow.press(p.x - d.x * 0.22, p.z - d.z * 0.22, 0.24, s.full - left);
-      // Most of it is packed below; the rest rolls up ahead of the car.
-      this.ground.snow.heap(p.x + d.x * 0.42, p.z + d.z * 0.42, 0.26, deep * 0.10, 0.32);
-      const strength = Math.min(1, cut * speed * 0.6);
-      if (strength > this.shoved) {
-        this.shoved = strength;
-        this.shovedAt.copy(p);
-      }
-      push(d.set((-vx / speed) * force, 0, (-vz / speed) * force), p);
+  body(position: THREE.Vector3, rotation: THREE.Quaternion, v: THREE.Vector3, spin: THREE.Vector3, grounded: boolean,
+       push: (f: THREE.Vector3, at: THREE.Vector3, brakes: boolean) => void): void {
+    const b = this.blade, dt = PHYSICS.dt, { spec, at, f } = this;
+    this.shoved = this.aground = 0;
+    if (!this.ground.onGround(position.x, position.y - spec.comHeight, position.z)) return;
+    b.right.set(1, 0, 0).applyQuaternion(rotation);
+    b.forward.set(0, 0, -1).applyQuaternion(rotation);
+    at.set(0, SILL - spec.comHeight, 0).applyQuaternion(rotation).add(position);
+    b.x = at.x; b.y = at.y; b.z = at.z;
+    b.vx = v.x; b.vz = v.z;
+    b.turn = -spin.y;
+    if (b.right.y * b.right.y + b.forward.y * b.forward.y > 0.5) return; // on its side
+    const out = this.ground.snow.plough(b, dt), volume = out.fresh + out.churned, speed = Math.hypot(v.x, v.z);
+    this.flow += (volume / dt - this.flow) * Math.min(1, dt * 12);
+
+    // Every cubic metre costs work to break, and every kilo has to be sped up.
+    this.debt += out.fresh * BREAK + out.churned * SHOVE + out.mass * DENSITY * speed * speed * (out.fresh + 0.3 * out.churned) / Math.max(volume, 1e-9);
+    const pay = this.debt * (1 - Math.exp(-dt / EVEN));
+    this.debt -= pay;
+    if (volume > 0) this.shovedAt.set(out.x, out.y, out.z);
+    this.shoved = Math.min(1, this.flow * 0.55);
+    if (pay > 0.01 && speed > 0.05) {
+      const force = Math.min(spec.mass * MAX_BRAKING, pay / (Math.max(speed, 0.3) * dt));
+      if (volume <= 0) at.copy(position);
+      else at.set(out.x, Math.min(out.y, position.y), out.z);
+      push(f.set((-v.x / speed) * force, 0, (-v.z / speed) * force), at, true);
+    }
+    if (out.belly > 0) {
+      // Sitting on snow: it carries, so the wheels lose their load.
+      const weight = spec.mass * -PHYSICS.gravity, carry = Math.min(weight * 1.3, out.belly * BEARING * Math.min(2, Math.max(0, 1 - 5 * v.y)));
+      this.aground = Math.min(1, carry / weight);
+      push(f.set(0, carry, 0), at.set(out.bx, b.y, out.bz), false);
+      if (speed > 0.05 && grounded) push(f.set((-v.x / speed) * carry * BELLY_DRAG, 0, (-v.z / speed) * carry * BELLY_DRAG), at, true);
     }
   }
-
-  /** Height of the 4 m ground grid below the car. */
-  floorY = 0;
 }

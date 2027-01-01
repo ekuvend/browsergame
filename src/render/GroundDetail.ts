@@ -75,7 +75,8 @@ export class GroundDetail {
   /** x, z chunk-local. Returns the new tile state if it changed. */
   update(x: number, z: number): Uint8Array | null {
     const { levels } = this.grids, n = this.side;
-    const bare = levels[Math.min(1, levels.length - 1)][0] * 0.6;
+    // Level ground without kerbs gets fine tiles too, where a car may have heaped up snow.
+    const bare = levels[Math.max(0, levels.length - 2)][0];
     let changed = false;
     for (let k = 0; k < this.state.length; k++) {
       const c = (k % n) * TILE, r = Math.floor(k / n) * TILE;

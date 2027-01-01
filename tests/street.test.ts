@@ -1,9 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PHYSICS } from '../src/config/game';
 import { SURFACES } from '../src/config/surfaces';
 import { STYLE } from '../src/map/build/mesh';
-import { SnowField } from '../src/map/SnowField';
+import { SnowField, type Blade } from '../src/map/SnowField';
 import { SurfaceSampler, type GroundShape } from '../src/map/SurfaceSampler';
 import { GROUND_GROUPS } from '../src/physics/PhysicsWorld';
 import { E36 } from '../src/vehicle/specs/e36';
@@ -92,19 +93,27 @@ describe('paint', () => {
 describe('kerbs and banks', () => {
   it('leave the carriageway flat and rise beside it', () => {
     const out: GroundShape = { hard: 0, bank: 0, loose: 0 };
-    let kerbs = 0, banks = 0, highest = 0, onRoad = 0;
+    let kerbs = 0, banks = 0, highest = 0, onRoad = 0, salted = 0, deepest = 0;
     for (const c of chunks) {
       const s = new SurfaceSampler(c.mask, c.maskSize, S, c.relief);
       for (let z = 1; z < S; z += 0.7)
         for (let x = 1; x < S; x += 0.7) {
-          s.shape(x, z, out);
-          if (s.roadDepth(x, z) > 0.05 && out.hard + out.bank + out.loose > 0) onRoad++;
+          s.shape(x, z, x, z, out);
+          if (s.roadDepth(x, z) > 0.05) {
+            if (out.hard + out.bank > 0) onRoad++;
+            // Thin loose snow lies on side streets only.
+            if (out.loose > 0 && s.at(x, z, x, z) === SURFACES.asphalt) salted++;
+            deepest = Math.max(deepest, out.loose);
+          }
           if (out.hard > 0.08) kerbs++;
           if (out.bank > 0.2) banks++;
           highest = Math.max(highest, out.bank);
         }
     }
     expect(onRoad).toBe(0);
+    expect(salted).toBe(0);
+    expect(deepest).toBeGreaterThan(0.05);
+    expect(deepest).toBeLessThan(0.15);
     expect(kerbs).toBeGreaterThan(2000);
     expect(banks).toBeGreaterThan(1000);
     expect(highest).toBeLessThan(1.28);
@@ -125,7 +134,7 @@ describe('kerbs and banks', () => {
             if (x < 1 || z < 1 || x > S - 1 || z > S - 1) continue;
             points++;
             const deck = (zq[k - 1] + zq[k]) / 2 / manifest.heightScale + manifest.heightBase, g = ground(c, x, z);
-            s.shape(x, z, o);
+            s.shape(x, z, x, z, o);
             if (g < deck + 0.05) worst = Math.max(worst, g + o.hard + o.bank - deck);
           }
         }
@@ -140,27 +149,86 @@ describe('kerbs and banks', () => {
     const sa = new SurfaceSampler(a.mask, a.maskSize, S, a.relief), sb = new SurfaceSampler(b.mask, b.maskSize, S, b.relief);
     let worst = 0;
     for (let z = 1; z < S; z++) {
-      sa.shape(S, z, p);
-      sb.shape(0, z, q);
+      sa.shape(S, z, S, z, p);
+      sb.shape(0, z, S, z, q);
       worst = Math.max(worst, Math.abs(p.hard + p.bank - q.hard - q.bank));
     }
     expect(worst).toBeLessThan(0.12);
   });
 });
 
+/** Flat plate with snow on it, for the snow field alone. */
+const plate = (depth: (x: number, z: number) => number, size = 512) => new SnowField(size, (x, z, o) => {
+  o.ground = o.floor = 0;
+  o.depth = depth(x, z);
+  return true;
+});
+const settle = (f: SnowField, steps: number) => { for (let i = 0; i < steps; i++) f.relax(); };
+/** A car-wide blade just above the ground, heading to -z. */
+const blade = (z: number, v: number, y = 0.19): Blade => ({
+  x: 0, y, z, right: new THREE.Vector3(1, 0, 0), forward: new THREE.Vector3(0, 0, -1), halfWidth: 0.85, halfLength: 2.2, vx: 0, vz: -v, turn: 0,
+});
+
 describe('snow field', () => {
   it('keeps ruts near the car and forgets them far away', () => {
-    const f = new SnowField(512);
+    const f = plate(() => 0.5);
     f.follow(100, -40);
-    f.press(101, -41, 0.15, 0.4);
-    expect(f.change(101, -41)).toBeCloseTo(-0.4, 1);
-    f.heap(103, -41, 0.3, 0.1, 0.3);
-    expect(f.change(103, -41)).toBeGreaterThan(0.05);
+    f.roll(101, -41, 0, -1, 0.2);
+    const rut = f.change(101, -41);
+    expect(rut).toBeLessThan(-0.25);
     f.follow(110, -40);
-    expect(f.change(101, -41)).toBeCloseTo(-0.4, 1);
+    expect(f.change(101, -41)).toBe(rut);
     f.follow(190, -40);
     f.follow(100, -40);
-    expect(f.change(101, -41)).toBeCloseTo(0, 5);
+    expect(f.change(101, -41)).toBe(0);
+  });
+
+  it('moves snow but never makes or loses any', () => {
+    const f = plate((_x, z) => (z < -3 && z > -9 ? 0.5 : 0.1));
+    f.follow(0, 0);
+    for (let z = 0, t = 0; z > -14; z -= 8 / 120, t++) {
+      f.plough(blade(z, 8), 1 / 120);
+      for (const x of [-0.7, 0.7]) f.roll(x, z, 0, -1, 0.2, 0.001);
+      f.relax();
+    }
+    settle(f, 600);
+    expect(Math.abs(f.total())).toBeLessThan(0.002);
+    // The lane is clear and both sides have a berm.
+    let lane = 0, berm = 0;
+    for (let z = -8; z < -4; z += 0.25) {
+      lane = Math.max(lane, 0.5 + f.change(0.1, z));
+      berm = Math.max(berm, f.change(1.2, z), f.change(-1.2, z));
+    }
+    expect(lane).toBeLessThan(0.3);
+    expect(berm).toBeGreaterThan(0.08);
+  });
+
+  it('pushes a heap ahead that runs over the sides', () => {
+    const f = plate(() => 0.4);
+    f.follow(0, 0);
+    let z = 0;
+    for (; z > -8; z -= 2 / 120) {
+      f.plough(blade(z, 2), 1 / 120);
+      f.relax();
+    }
+    let ahead = 0;
+    for (let d = 2.2; d < 3.4; d += 0.1) ahead = Math.max(ahead, f.change(0, z - d));
+    expect(ahead).toBeGreaterThan(0.12);
+    expect(ahead).toBeLessThan(0.9);
+    expect(f.change(3.2, z + 2)).toBe(0);
+  });
+
+  it('lets a steep heap slide until it stands', () => {
+    const f = plate((x, z) => (Math.abs(x) < 0.3 && Math.abs(z) < 0.3 ? 1 : 0));
+    f.follow(0, 0);
+    f.press(0, 0, 0.1, 0.05);
+    for (let i = 0; i < 20; i++) f.roll(0.5, 0, 0, 1, 0.2, 0.01);
+    const before = f.change(0, 0);
+    settle(f, 2000);
+    expect(f.change(0, 0)).toBeLessThanOrEqual(before);
+    const was = f.change(0.1, 0.1);
+    settle(f, 200);
+    expect(f.change(0.1, 0.1)).toBeCloseTo(was, 3);
   });
 });
 
@@ -172,11 +240,17 @@ describe('car in deep snow', () => {
     const world = new RAPIER.World({ x: 0, y: PHYSICS.gravity, z: 0 });
     world.timestep = PHYSICS.dt;
     world.createCollider(RAPIER.ColliderDesc.cuboid(500, 1, 500).setTranslation(0, -1, 0).setCollisionGroups(GROUND_GROUPS));
-    const snow = new SnowField(1024);
-    snow.follow(0, 0);
-    const car = new Vehicle(world, E36, () => SURFACES.packed, {
-      snow, shapeAt: (x, _y, z, o) => { o.hard = o.bank = o.loose = 0; shape(x, z, o); return o; },
+    const o: GroundShape = { hard: 0, bank: 0, loose: 0 };
+    const snow = new SnowField(1024, (x, z, out) => {
+      o.hard = o.bank = o.loose = 0;
+      shape(x, z, o);
+      out.ground = 0;
+      out.floor = o.hard - o.loose;
+      out.depth = o.bank + o.loose;
+      return true;
     });
+    snow.follow(0, 0);
+    const car = new Vehicle(world, E36, () => SURFACES.packed, { snow, onGround: () => true });
     world.step();
     car.place(0, 0, 0, 0);
     car.body.setLinvel({ x: 0, y: 0, z: -kmh / 3.6 }, true);
@@ -186,6 +260,7 @@ describe('car in deep snow', () => {
       const before = car.speed;
       Object.assign(car.controls, { throttle: t < seconds ? throttle : 0, brake: t < seconds ? 0 : 1, steer: 0, handbrake: false });
       car.beforeStep(PHYSICS.dt);
+      snow.relax();
       world.step();
       car.afterStep();
       if (t > 0.05) hardest = Math.max(hardest, (before - car.speed) / PHYSICS.dt);

@@ -35,6 +35,11 @@ export class TrafficBodies {
     }
   }
 
+  /** Crashed cars that may still slide. */
+  *loose() {
+    for (const s of this.pool) if (s.driver?.mood === 'crashed') yield { body: s.body, half: this.fleet[bodyOf(s.driver.dice)].half };
+  }
+
   private target(d: Driver, high: number): void {
     const tilt = this.wrecks.get(d);
     if (tilt) this.q.copy(tilt);

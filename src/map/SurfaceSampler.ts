@@ -1,7 +1,7 @@
 import { SURFACES, type Surface } from '../config/surfaces';
 import { SDF_SCALE, texelSize } from './build/mask';
 import { ICE_ON_ROAD, iceNoise } from './ice';
-import { bankProfile, BANK_SCALE, KERB_FACE, KERB_SCALE, LOOSE_DEPTH, smooth } from './relief';
+import { bankProfile, BANK_SCALE, KERB_FACE, KERB_SCALE, lakeSnow, LANE_SCALE, looseDepth, smooth, WALK_SCALE } from './relief';
 
 /** Shape of the ground on top of the height grid, before any car drove there. */
 export interface GroundShape {
@@ -9,7 +9,7 @@ export interface GroundShape {
   hard: number;
   /** Ploughed snow on top of that. */
   bank: number;
-  /** Fresh snow below the grid surface. */
+  /** Loose snow below the grid surface. */
   loose: number;
 }
 
@@ -49,16 +49,18 @@ export class SurfaceSampler {
     return this.read(x, z, 1) > 128 ? SURFACES.packed : SURFACES.loose;
   }
 
-  shape(x: number, z: number, out: GroundShape): GroundShape {
+  /** x, z chunk-local; wx, wz world (for the noise). */
+  shape(x: number, z: number, wx: number, wz: number, out: GroundShape): GroundShape {
     out.hard = out.bank = out.loose = 0;
     if (!this.relief) return out;
     const d = -this.roadDepth(x, z);
     if (d > 0) {
       out.hard = (this.read(x, z, 1, this.relief) / KERB_SCALE) * smooth(0, KERB_FACE, d);
       out.bank = bankProfile(this.read(x, z, 0, this.relief) / BANK_SCALE, d);
-      const bare = smooth(-0.3, 0.1, (this.read(x, z, 1) - 128) / SDF_SCALE);
-      if (this.read(x, z, 3) < 150) out.loose = LOOSE_DEPTH * smooth(0.3, 1.2, d) * (1 - bare);
     }
+    const open = this.read(x, z, 3) / 255;
+    out.loose = looseDepth(-d, (this.read(x, z, 1) - 128) / SDF_SCALE, (this.read(x, z, 3, this.relief) - 128) / WALK_SCALE,
+      this.read(x, z, 2, this.relief) / LANE_SCALE, open, open > 0.588 ? lakeSnow(wx, wz) : iceNoise(wx * 1.3, wz * 1.3));
     return out;
   }
 }

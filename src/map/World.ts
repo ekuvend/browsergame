@@ -22,7 +22,7 @@ import { withOwnProps, type Manifest } from './format';
 import { ParkedCars } from './ParkedCars';
 import { LaneGraph } from '../traffic/LaneGraph';
 import { signalSpots } from '../traffic/spots';
-import { SnowField } from './SnowField';
+import { SnowField, type SnowBase } from './SnowField';
 import { SurfaceSampler, type GroundShape } from './SurfaceSampler';
 
 /** Colliders exist within this distance of the car. */
@@ -62,6 +62,7 @@ export class World implements System, SnowGround {
   readonly fleet: FleetCar[];
   private focus = new THREE.Vector3();
   private size: number;
+  private shape: GroundShape = { hard: 0, bank: 0, loose: 0 };
 
   private constructor(readonly manifest: Manifest, baseUrl: string, private scene: THREE.Scene,
                       private physics: PhysicsWorld, quality: Quality, fleet: FleetCar[]) {
@@ -69,7 +70,7 @@ export class World implements System, SnowGround {
     this.viewRadius = quality.viewRadius;
     this.available = new Set(manifest.chunks.map(([x, z]) => key(x, z)));
     this.loader = new ChunkLoader(manifest, baseUrl, quality.maskSize);
-    this.snow = new SnowField(quality.snowField);
+    this.snow = new SnowField(quality.snowField, this.snowBase);
     const noise = createNoiseTexture(), detail = new DetailGrids(quality.detail);
     this.ground = {
       uNoise: { value: noise }, uSnow: { value: this.snow.texture },
@@ -106,10 +107,15 @@ export class World implements System, SnowGround {
     return Math.hypot(dx, dz);
   }
 
+  fixedUpdate(): void {
+    this.snow.relax();
+  }
+
   update(dt: number): void {
     const { x, z } = this.focus;
     this.clock.value += dt;
     this.snow.follow(x, z);
+    this.snow.flush();
     this.ground.uSnowAt.value.set(x, z, 1 / this.snow.span);
     // Fine tiles are picked again every few metres.
     const moved = Math.hypot(x - this.detailAt.x, z - this.detailAt.y) > 2.5;
@@ -223,13 +229,29 @@ export class World implements System, SnowGround {
     return c.surface.at(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z);
   };
 
-  /** Kerb and snow at a point, ruts included. Nothing on bridges. */
+  /** Kerb and untouched snow at a point. Nothing on bridges. */
   shapeAt(x: number, y: number, z: number, out: GroundShape): GroundShape {
     const c = this.chunkAt(x, z);
-    if (c && y < this.height(x, z) + 0.6) return c.surface.shape(x - c.data.cx * this.size, z - c.data.cz * this.size, out);
+    if (c && this.onGround(x, y, z)) return c.surface.shape(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z, out);
     out.hard = out.bank = out.loose = 0;
     return out;
   }
+
+  /** False on a bridge deck. */
+  onGround(x: number, y: number, z: number): boolean {
+    return y < this.height(x, z) + 0.6;
+  }
+
+  /** Ground and snow before any car came. */
+  private snowBase = (x: number, z: number, out: SnowBase): boolean => {
+    const c = this.chunkAt(x, z);
+    if (!c) return false;
+    const s = c.surface.shape(x - c.data.cx * this.size, z - c.data.cz * this.size, x, z, this.shape);
+    out.ground = this.height(x, z);
+    out.floor = s.hard - s.loose;
+    out.depth = s.bank + s.loose;
+    return true;
+  };
 
   /** Name of the street under a point, or '' when off any named street. */
   streetAt(x: number, z: number): string {
@@ -251,6 +273,11 @@ export class World implements System, SnowGround {
       }
     }
     return this.manifest.names[found];
+  }
+
+  /** Parked cars that slide after a hit. */
+  loose() {
+    return this.parked.loose();
   }
 
   private *lots() {

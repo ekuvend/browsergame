@@ -9,6 +9,7 @@ import { PeopleView } from './PeopleView';
 import type { Hazard } from './Traffic';
 import { Traffic } from './Traffic';
 import { mayWalk } from './signals';
+import { SnowPrints } from './SnowPrints';
 import { TrafficBodies } from './TrafficBodies';
 import { TrafficView } from './TrafficView';
 
@@ -22,6 +23,7 @@ export class Town {
   private cars: TrafficView;
   readonly people: People;
   private folk: PeopleView;
+  private prints: SnowPrints;
   private player: Hazard;
   private threats: Threat[] = [];
   private mine: Threat;
@@ -40,6 +42,7 @@ export class Town {
     this.mine = { x: 0, z: 0, yaw: 0, speed: 0, vx: 0, vz: 0, half: body.length / 2, wide: body.width / 2, player: true };
     this.traffic = new Traffic(world.streets, { count: life.cars, height: world.height, seen: this.seen });
     this.traffic.hazards = [this.player];
+    this.prints = new SnowPrints(world);
     this.bodies = new TrafficBodies(physics, this.traffic, world.fleet, () => {});
     this.cars = new TrafficView(this.traffic, this.bodies, world.fleet, world.night, scene);
     this.people = new People({ count: life.people, seen: this.seen, ground: this.ground, clear: this.clear, onHit,
@@ -55,7 +58,8 @@ export class Town {
   /** Where a foot comes down: pavement and snow included. */
   private ground = (x: number, z: number): number => {
     const y = this.world.height(x, z), s = this.world.shapeAt(x, y, z, this.shape);
-    return y + s.hard + s.bank * 0.7;
+    const full = s.bank + s.loose;
+    return y + s.hard - s.loose + Math.max(0, full + this.world.snow.change(x, z)) * 0.72;
   };
 
   /** No wall, fence or steep bank between two points. */
@@ -106,6 +110,12 @@ export class Town {
     this.walk(dt);
     this.bodies.assign(p.x, p.z);
     this.cars.update(dt, this.camera.position, night);
+    if (dt > 0) this.prints.update(Math.min(dt, 0.05), p.x, p.z, this.traffic.drivers, this.people.walkers, this.solids());
+  }
+
+  private *solids() {
+    yield* this.bodies.loose();
+    yield* this.world.loose();
   }
 
   private walk(dt: number): void {

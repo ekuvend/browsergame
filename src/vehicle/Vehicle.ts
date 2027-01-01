@@ -141,6 +141,7 @@ export class Vehicle {
     this.wheels.forEach((w) => Object.assign(w, { spin: 0, steer: 0, slip: 0, slipSpeed: 0 }));
     this.steer = this.gas = 0;
     this.drivetrain.setDirection(false);
+    this.snow?.clear();
     this.sync();
     this.prevPosition.copy(this.position);
     this.prevRotation.copy(this.rotation);
@@ -218,11 +219,7 @@ export class Vehicle {
     this.suspend(dt);
     this.drive(dt, brake);
 
-    if (this.snow && this.grounded) {
-      const on = this.wheels.filter((w) => w.grounded);
-      this.snow.floorY = on.reduce((s, w) => s + w.contact.y - w.lift, 0) / on.length;
-      this.snow.body(this.position, this.rotation, this.velocityAt, this.shove);
-    }
+    this.snow?.body(this.position, this.rotation, this.v, this.w, this.grounded > 0, this.shove);
 
     const v = this.v.length();
     if (v > 0.1) this.push(this.f.copy(this.v).multiplyScalar(-0.5 * 1.29 * spec.drag * v), dt);
@@ -281,7 +278,8 @@ export class Vehicle {
       w.load = this.spring * w.compression - this.damper * vn + this.spring * 6 * bump;
       const ground = w.contact.y - w.lift;
       w.surface = this.surfaceAt(w.contact.x, ground, w.contact.z);
-      w.rut = touch.soft > 0 ? snow!.rut(w.contact.x, ground, w.contact.z, spec.wheel.width) : 0;
+      const i = this.wheels.indexOf(w), run = Math.hypot(this.v.x, this.v.z);
+      w.rut = snow?.rut(i, w.contact.x, w.contact.z, this.f.x, this.f.z, run, touch.soft > 0.002 ? w.spin * spec.wheel.radius - this.speed : 0, dt) ?? 0;
     }
     for (const i of [0, 2]) {
       const [l, r] = [this.wheels[i], this.wheels[i + 1]];
@@ -362,9 +360,9 @@ export class Vehicle {
     return this.pv.crossVectors(this.w, r).add(this.v);
   }
 
-  private velocityAt = (r: THREE.Vector3): THREE.Vector3 => this.pointVelocity(r);
   /** Snow may slow the car but never throw it back. */
-  private shove = (f: THREE.Vector3, at: THREE.Vector3): void => {
+  private shove = (f: THREE.Vector3, at: THREE.Vector3, brakes: boolean): void => {
+    if (!brakes) return this.pushAt(f, at, this.dt);
     const speed = Math.hypot(this.v.x, this.v.z);
     const most = (this.spec.mass * speed * 0.2) / this.dt;
     const size = f.length();
