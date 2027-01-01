@@ -48,8 +48,16 @@ const softGlsl = (taps: number) => /* glsl */ `
       float r = 0.016 + ${f(SPREAD)} * ( ( 3.0 - low ) * 0.7 + ( 3.0 - mid ) * 1.9 + ( 3.0 - high ) * 4.6 ) * 1.3;
       // A wide search on a slanted face would shade itself.
       z -= r * ${f(0.35 / DEPTH)};
-      for ( int i = 0; i < ${taps}; i ++ ) s += texture( directionalShadowMap[ 1 ], vec3( a.xy + vogelDiskSample( i, ${taps}, phi ) * M * r, z ) );
-      lit = mix( lit, s / ${taps}.0, close );
+      // Four looks settle full sun and full shade; only a soft edge pays for the rest.
+      for ( int i = 0; i < 4; i ++ ) s += texture( directionalShadowMap[ 1 ], vec3( a.xy + vogelDiskSample( i * ${Math.floor(taps / 4)} + 1, ${taps}, phi ) * M * r, z ) );
+      float all = low + mid + high;
+      if ( ( s > 3.99 && all > 8.99 ) || ( s < 0.01 && all < 0.01 ) ) s *= 0.25;
+      else {
+        s = 0.0;
+        for ( int i = 0; i < ${taps}; i ++ ) s += texture( directionalShadowMap[ 1 ], vec3( a.xy + vogelDiskSample( i, ${taps}, phi ) * M * r, z ) );
+        s /= ${taps}.0;
+      }
+      lit = mix( lit, s, close );
     }
     return lit;
   }

@@ -315,11 +315,30 @@ export const FINAL = /* glsl */ `
     x = (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081);
     return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * x, 0.0, 1.0);
   }
+  /** Brightness as the eye will see it, so a lamp does not drown its edge. */
+  float seen(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)) * uExposure; return sqrt(l / (1.0 + l)); }
+  /** Edges left by the smear, wires, railings: blend along the edge (after FXAA, Timothy Lottes). */
+  vec3 smoothed(vec2 at) {
+    vec2 px = 1.0 / vec2(textureSize(tScene, 0)); vec3 mid = textureLod(tScene, at, 0.0).rgb;
+    float m = seen(mid), a = seen(textureLod(tScene, at + vec2(-0.5, -0.5) * px, 0.0).rgb), b = seen(textureLod(tScene, at + vec2(0.5, -0.5) * px, 0.0).rgb),
+      c = seen(textureLod(tScene, at + vec2(-0.5, 0.5) * px, 0.0).rgb), d = seen(textureLod(tScene, at + vec2(0.5, 0.5) * px, 0.0).rgb);
+    float low = min(m, min(min(a, b), min(c, d))), high = max(m, max(max(a, b), max(c, d)));
+    if (high - low < max(0.035, high * 0.11)) return mid;
+    vec2 way = vec2(c + d - a - b, a + c - b - d); way.x = -way.x; way = -way;
+    way = clamp(way / (min(abs(way.x), abs(way.y)) + max((a + b + c + d) * 0.03, 0.008)), -7.0, 7.0) * px;
+    vec3 near = 0.5 * (textureLod(tScene, at - way / 6.0, 0.0).rgb + textureLod(tScene, at + way / 6.0, 0.0).rgb);
+    vec3 wide = 0.5 * near + 0.25 * (textureLod(tScene, at - way * 0.5, 0.0).rgb + textureLod(tScene, at + way * 0.5, 0.0).rgb);
+    float w = seen(wide); return w < low || w > high ? near : wide;
+  }
   void main() {
     vec2 q = u - 0.5; float rim = dot(q, q);
     // A cheap lens: the colours part a little in the corners.
     vec2 part = q * rim * 0.0035;
-    vec3 c = vec3(textureLod(tScene, u + part, 0.0).r, textureLod(tScene, u, 0.0).g, textureLod(tScene, u - part, 0.0).b);
+    vec3 c = smoothed(u);
+    if (rim > 0.06) {
+      vec3 here = textureLod(tScene, u, 0.0).rgb;
+      c = max(c + smoothstep(0.06, 0.16, rim) * 0.7 * vec3(textureLod(tScene, u + part, 0.0).r - here.r, 0.0, textureLod(tScene, u - part, 0.0).b - here.b), min(c, here) * 0.5);
+    }
     c = mix(c, textureLod(tBloom, u, 0.0).rgb, 0.06 + 0.07 * uNight);
     q.x *= 0.8;
     c *= 1.0 - dot(q, q) * 0.62;

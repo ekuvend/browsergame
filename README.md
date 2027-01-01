@@ -5,11 +5,15 @@ Streets, houses, trees, street lamps and bridges come from open geodata.
 
 **State:** early MVP. One region (city centre, 6.7 × 5.4 km), one drivable car (an E36 M3), 3,400 parked ones, moving traffic and people on foot.
 
-![Traffic, snow on the windscreen, mirrors, a slide](docs/living-city.jpg)
-![E36 by day, at dusk, at night and from the driver's seat](docs/winter-beater.jpg)
-![Before and after](docs/before-after-2.jpg)
+![Ploughing through a snowbank on Laagna tee](docs/snow-plough.jpg)
+![Slide on Vabaduse väljak, snow blown from the wheels](docs/snow-slide.jpg)
+![Morning on Narva mnt](docs/morning.jpg)
+![Snowfall from the driver's seat](docs/seat.jpg)
+![Blue hour in Kalasadama](docs/blue-hour.jpg)
+![Night on Lossi plats](docs/night.jpg)
 
-Older pictures: [street scene](docs/before-after.jpg), [snowbank](docs/snowbank.jpg).
+Taken in the game on `?q=high`, not retouched. The M3 and the people are downloaded models, see [CREDITS](CREDITS.md).
+More: [lake](docs/lake.jpg). Older: [living city](docs/living-city.jpg), [own E36 saloon](docs/winter-beater.jpg), [before and after](docs/before-after-2.jpg), [street scene](docs/before-after.jpg), [snowbank](docs/snowbank.jpg).
 
 ## Run
 
@@ -20,7 +24,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Add `?q=low`, `?q=medium` or `?q=high` for quality.
+Open http://localhost:5173. Add `?q=low`, `?q=medium` (the default) or `?q=high` for quality.
+
+Add `?bench` and the game visits every start place by day and night, then shows a table with fps and GPU time. F3 shows the same numbers live. A slow machine first loses mirrors, sharpness, motion blur and mist, by itself.
 
 | Key | |
 |---|---|

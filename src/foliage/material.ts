@@ -64,7 +64,7 @@ const SKIN = /* glsl */ `
     }
     vec4 t = texture2D(uPicture, vLeaf);
     vec2 q = vLeaf * vec2(1024.0, 512.0); float lod = max(0.0, 0.5 * log2(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q)))));
-    float a = t.a * (1.0 + lod * 0.42);
+    float a = t.a * (1.0 + lod * 0.24);
     if (vLook.x < 1.5) return vec4(mix(mix(vec3(0.095, 0.068, 0.056), vec3(0.13, 0.105, 0.085), vMood) * (0.5 + t.r), snow * 0.94, t.b * 0.85), a);
     vec3 green = mix(vec3(0.022, 0.042, 0.024), vec3(0.036, 0.060, 0.026), vMood) * (0.35 + 1.5 * t.r);
     float laid = smoothstep(0.38, 0.62, lump * 0.75 + 0.22 * vLook.z + 0.12 * (t.r - 0.5)) * vLook.z;
@@ -134,7 +134,16 @@ const CARD_READ = /* glsl */ `
   varying vec2 vLeaf; varying float vFar; varying float vMood; uniform sampler2D uBaked;
   float cover(vec4 t) {
     vec2 q = vLeaf * vec2(textureSize(uBaked, 0)); float lod = max(0.0, 0.5 * log2(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q)))));
-    return t.a * (1.0 + lod * 0.30);
+    return t.a * (1.0 + lod * 0.18);
+  }
+  /** Near: a clean cut. Far, where twigs are finer than a pixel, a crown lets
+   *  through as much sky as the picture says: each pixel tosses its own coin. */
+  bool thin(vec4 t) {
+    vec2 q = vLeaf * vec2(textureSize(uBaked, 0)); float lod = 0.5 * log2(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q))));
+    // Loose grain, not a raster: a raster shows as dots against the night sky. Pinned to the picture, so it does not crawl.
+    vec2 g = floor(q / exp2(max(floor(lod), 0.0))); float coin = fract(sin(dot(g, vec2(12.9898, 78.233)) + vMood * 31.0) * 43758.5453);
+    coin = mix(coin, 0.5, 0.35);
+    return mix(cover(t) - 0.42, t.a * 0.86 - 0.06 - 0.84 * coin, smoothstep(0.3, 1.6, lod)) < 0.0;
   }`;
 
 /** The same plants as crossed pictures, from a distance. */
@@ -147,7 +156,7 @@ export function cardMaterial(kind: keyof typeof BAKED, rich: boolean, night: Nig
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${CARD_READ}`)
       .replace('#include <color_fragment>', `
         vec4 t = texture2D(uBaked, vLeaf);
-        if (cover(t) < 0.42) discard;
+        if (thin(t)) discard;
         // Near the border both stand there, each in its own share of the pixels.
         if (vFar < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFar) discard;
         // Filtering mixed in empty black; the share of plant says how much.

@@ -20,11 +20,13 @@ open geodata ──> tools/map (Python, offline) ──> public/world (chunks)
 | `src/render` | light, sky, snowfall, materials, quality governor |
 | `src/audio` | engine synth in a worklet, tyre, wind and impact sound |
 | `src/traffic` | lane graph, drivers, people, their bodies and pictures; `Town.ts` ties them to the game |
-| `src/fx` | tyre tracks, snow dust, snow lumps |
+| `src/foliage` | grown trees and shrubs, far pictures of them, grass |
+| `src/fx` | tyre tracks, GPU powder, snow lumps, vapour |
 | `src/assets` | shared prop meshes |
 | `src/config` | quality levels, surfaces, start places |
 | `tools/map` | geodata to chunks |
 | `tools/car` | car models made by script |
+| `tools/textures` | packs photo surfaces and skies |
 | `tools/bench` | speed measurement, visual inspection |
 
 There is no mission folder yet. Missions should live in `src/mission`, listen
@@ -96,10 +98,29 @@ wheels (`Drivetrain.ts`). Numbers are in `specs/e36.ts`.
 rpm and load. Nothing to license, and every rpm sounds different.
 
 **Light in two ways.** Medium and high render to an HDR target; `PostPipeline` adds occlusion,
-road reflections, bloom, fog and tone mapping. The target's alpha says how wet a pixel is.
+reflections, marched mist, motion blur, bloom, edge smoothing, colour grade and tone mapping. The target's alpha says how wet a pixel is.
 Low draws straight to the screen, so its materials must not write alpha.
 Street lamps are one light texture around the car and headlights are maths in the
 shader (`NightLights.ts`), so thousands of lamps cost no light sources.
+
+**Shadows are two maps.** `SunShadows` keeps a sharp one near the car and a wide one that is redrawn
+every few frames. Blockers at three heights set how soft an edge is. It replaces the light loop in
+three.js's shader chunks, so an update of three.js must be checked there; it throws if the loop changed.
+
+**Motion blur knows who moved.** The camera's move comes from depth; each moving thing draws its box
+into a flow picture. The smear then follows the longest move nearby.
+
+**Two kinds of mirror.** Rays through the picture find what is on screen; a flat mirrored picture of the
+scene fills in the rest on wet road and ice. Only where alpha says the ground shines.
+
+**Photo surfaces are one texture array.** `surf()` reads slope, brightness and height of a material.
+Colours stay with the map data; photos only give relief and grain.
+
+**Plants are grown, then photographed.** `foliage/grow.ts` makes branches; the game bakes far pictures
+at start. Near plants are meshes, far ones crossed cards, in a few instanced draws.
+
+**Powder lives on the GPU.** `fx/Powder.ts` keeps place and speed in two float textures and steps them in a
+shader. The car body, its wake and the ground plane act on each grain.
 
 **Traffic runs on the map's own ways.** `lanes.ts` (worker) ships ways and pavements with each
 chunk; `LaneGraph` joins them as chunks come and go. A `Route` is a smooth line through the
@@ -138,8 +159,8 @@ place, so they are the same on each visit.
 - Parked cars: three batches per body type (full, light with shadow, light), 24 pooled boxes for collision.
 - Traffic and people: counts in `config/quality.ts` (`life`), full detail only near the camera.
 - Fine ground tiles exist only near the car; `config/quality.ts` sets their reach.
-- `QualityGovernor` lowers resolution first, then view distance.
-- Six or fewer draw calls per chunk plus props. Measure with `npm run bench`.
+- `QualityGovernor` walks a ladder: resolution, mirrors, motion blur, mist, and view distance last.
+- Six or fewer draw calls per chunk plus props. Measure with `?bench` on a real GPU (`debug/Bench.ts`), or `npm run bench`.
 
 ## Add things
 

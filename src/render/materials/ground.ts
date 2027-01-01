@@ -126,9 +126,9 @@ export function createGroundMaterial(t: GroundTextures, shared: GroundShared, ma
         vec4 fSnow = vec4(0.0, 0.0, 1.0, 0.5), fCrust = fSnow, fTar = fSnow, fSlab = fSnow, fSoil = fSnow;
         ${rich ? `vec2 dx = dFdx(vGround), dy = dFdy(vGround);
         if (px < 1.5) {
-          if (road < 0.3) fSnow = surfWide(${SURF.snow}.0, vGround / 2.9, mid, dx / 2.9, dy / 2.9);
+          if (road < 0.3 && (pave < 0.1 || road > -0.1 || snowUp > 0.02)) fSnow = surfWide(${SURF.snow}.0, vGround / 2.9, mid, dx / 2.9, dy / 2.9);
           if (px < 0.5) {
-            fCrust = surfWide(${SURF.crust}.0, vGround / 1.35, lump, dx / 1.35, dy / 1.35);
+            if (hard + churn > 0.01 || pave > -0.1 || road > -0.1 || snowUp > 0.02) fCrust = surfWide(${SURF.crust}.0, vGround / 1.35, lump, dx / 1.35, dy / 1.35);
             if (road > -0.1) fTar = surfWide(${SURF.asphalt}.0, vGround / 1.9, mid, dx / 1.9, dy / 1.9);
             if (walk > -0.1) fSlab = surf(${SURF.pavers}.0, vGround / 3.0, dx / 3.0, dy / 3.0);
             if (loose > 0.03 && deep < 0.04) fSoil = surf(${SURF.soil}.0, vGround / 1.6, dx / 1.6, dy / 1.6);

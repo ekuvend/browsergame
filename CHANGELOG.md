@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Snow is a mass that moves: the car pushes it, it piles up, slumps, gets pressed, breaks into lumps and keeps its shape
+- Light from sky photos; soft shadows that widen with height; mist with sun shafts and lamp cones; bloom and colour grade
+- Wet road, ice and sea mirror the street (screen-space rays plus a mirrored picture)
+- Motion blur per object: wheels turn, passing cars smear, your own car stays sharp
+- Photographed surfaces with normal maps: snow, crust, asphalt, slabs, brick, plaster, concrete, stone, bark, boards, soil, rock
+- Trees with real branches, shrubs, and grass that sticks out of the snow
+- Blown snow is simulated on the GPU: wheels, nose, roof, ground drift and other cars. Flakes part around the car
+- Padded coats, scarves, gloves, boots and knitted caps on people
+- New dashboard, hood and doors; smooth shade inside; salt and dirt on the paint
+- M3 has its own engine voice
+- Sea with drifting ice, calmer blue hour, no black outline on far trees
+- Far trees let the sky through; edges, wires and railings are smoother on medium and high
+- Speed test (`?bench`), GPU time under F3, finer steps of saving on slow machines
+- Fixed: quality never dropped below 4 frames a second
+- Fixed: steep road ramps by tunnels, 10 down to 2
 - Houses wear what the map knows: plaster, wood, brick, stone, glass or metal, their colour and their number of floors
 - Roofs have the colour the orthophoto shows. Snow slides off steep ones, so the Old Town is red again
 - Churches have pointed windows; Linnahall and the towers of the town wall are plain stone; workshops have a band of panes

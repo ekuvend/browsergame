@@ -13,9 +13,11 @@ export const SURF_GLSL = /* glsl */ `
   vec4 surf(float layer, vec2 p, vec2 dx, vec2 dy) { return textureGrad(uSurf, vec3(p, layer), dx, dy) * vec4(2.0, 2.0, 2.0, 1.0) - vec4(1.0, 1.0, 0.0, 0.0); }
   /** A tile laid twice at odd angles, one fading into the other, so that it does not repeat. */
   vec4 surfWide(float layer, vec2 p, float pick, vec2 dx, vec2 dy) {
-    vec4 a = surf(layer, p, dx, dy); mat2 m = mat2(0.79, 0.61, -0.61, 0.79);
-    vec4 b = surf(layer, m * p * 0.83 + 0.37, m * dx * 0.83, m * dy * 0.83); b.xy = b.xy * m;
-    return mix(a, b, smoothstep(0.35, 0.65, pick));
+    // Most places see only one of the two.
+    float k = smoothstep(0.40, 0.60, pick); vec4 a = vec4(0.0), b = a; mat2 m = mat2(0.79, 0.61, -0.61, 0.79);
+    if (k < 0.99) a = surf(layer, p, dx, dy);
+    if (k > 0.01) { b = surf(layer, m * p * 0.83 + 0.37, m * dx * 0.83, m * dy * 0.83); b.xy = b.xy * m; }
+    return k < 0.01 ? a : k > 0.99 ? b : mix(a, b, k);
   }`;
 
 export async function loadSurfaces(url: string, anisotropy: number): Promise<void> {

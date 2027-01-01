@@ -75,7 +75,9 @@ Chosen: Rapier for bodies and rays, own wheel and tyre code.
 | Soft body or particles (MPM) | Real clumps | Rapier has no soft bodies; own solver is too heavy next to a city in a browser |
 | **Height field that deforms** | Cheap, same data for picture and physics | No overhangs, no loose lumps |
 
-Chosen: height field, plus the existing spray.
+Chosen: height field. It now behaves like a mass: a column has loose snow, hardness and lumps; the body shoves
+it forward and aside, heaps slump to their angle of rest, wheels press it. What flies is a separate GPU
+particle system. Still no overhangs, and it is not a true soft-body solver.
 
 ## Similar projects
 
@@ -107,7 +109,9 @@ hints of coming from other games, so they are stand-ins until models of clear or
 **M3 numbers.** 286 hp at 7000 rpm, 320 Nm at 3600, 1460 kg, 0-100 in 6.0 s, five gears
 ([auto-data.net](https://www.auto-data.net/en/bmw-m3-coupe-e36-3.0i-286hp-9879)); 210 kW
 ([BMW Group Classic](https://www.bmwgroup-classic.com/en/models/bmw-classics/product-description-page.ad-463-7.bmw-m3-coupe-e36-286-hp.html)).
-No page found gave the ratios, so the 325i ones stay. Springs, dampers and bars are own estimates.
+A second search supports the 3.15 final drive of the 3.0 in several places
+([supercars.net](https://supercars.net/blog/1996-bmw-m3), [e30zone](https://www.e30zone.net/forum/viewtopic.php?p=2882530)).
+A 4.20 first gear (ZF S5D 310Z) turned up in one place only, and the other ratios in none, so the gearbox stays as it is. Springs, dampers and bars are own estimates.
 
 ## Winter grip
 

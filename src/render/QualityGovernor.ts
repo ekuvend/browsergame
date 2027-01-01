@@ -15,6 +15,7 @@ export class QualityGovernor {
   private acc = 0;
   private frames = 0;
   private calm = 0;
+  private long = 0;
   /** Seconds to wait before climbing; grows each time a climb fails. */
   private patience = 6;
   private climbed = Infinity;
@@ -33,7 +34,9 @@ export class QualityGovernor {
 
   /** Feed with real frame time. Decides once a second. */
   frame(dt: number): void {
-    if (dt >= 0.25) return; // tab switch, not a slow frame
+    // One long frame is a tab switch; several in a row are a slow machine.
+    this.long = dt >= 0.25 ? this.long + 1 : 0;
+    if (dt >= 0.25 && this.long < 4) return;
     this.acc += dt;
     this.frames++;
     if (this.acc < 1) return;

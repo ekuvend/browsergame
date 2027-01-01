@@ -8,6 +8,22 @@ See [public/world/LICENSE.md](public/world/LICENSE.md).
 
 Three.js (MIT), Rapier (Apache-2.0), meshoptimizer (MIT).
 
+## Photo surfaces and skies
+
+All CC0, no credit owed. Given anyway. Packed by `tools/textures/build.py`, from two npm packages:
+`aframe-enviropacks` 0.10.0 and `com.mavrodiev.asset-library` 1.4.0.
+
+| Used for | Name |
+|---|---|
+| Skies | winter_lake_01, the_sky_is_on_fire (Poly Haven, formerly HDRI Haven) |
+| Snow, crust | Snow003 (ambientCG), snow_02 (Poly Haven) |
+| Asphalt, slabs | clean_asphalt, concrete_pavement_02 (Poly Haven) |
+| Brick, concrete, stone | Bricks051, Concrete034, Bricks060 (ambientCG) |
+| Plaster, bark, boards | plaster_grey_04, bark_brown_02, brown_planks_04 (Poly Haven) |
+| Soil, rock | forrest_ground_01, rock_face_03 (Poly Haven) |
+
+Edge smoothing in the last pass follows the idea of FXAA by Timothy Lottes; the code is our own.
+
 ## Downloaded models
 
 In `public/cars/source/`, files unchanged. The game fits and animates them while it runs. Each keeps its own licence, given below.

@@ -9,7 +9,7 @@ A task moves to Completed only after a test or a look at the running game.
 ## Planned (next)
 
 - [ ] Lane counts and turn lanes from OSM. Overpass resets the connection from the build machine; try another extract
-- [ ] Cheaper ground shader near the car, after a measurement on a real GPU
+- [ ] Cheaper ground shader: it is about 70 % of a medium frame in software. First measure on a real GPU
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
 - [ ] Signals: match real phases and the 44 junction approaches without room for a pole
 - [ ] Merge manifests, so several regions can be built side by side
@@ -17,16 +17,18 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Pedestrian bridges over streets
 - [ ] Gamepad input
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
-- [ ] M3 sound and gearbox: the sound is the 325i's, the ratios are carried over from it and not confirmed by a source
+- [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
 - [ ] Better own figures for people. The fallback is plain
 - [ ] Traffic: overtaking, buses and trams, lane choice by turn arrows
 - [ ] People: stops, doors, dogs, bags
 
 ## Testing
 
-- [ ] **Frame rate on a real GPU.** Never measured. Traffic and people add about 19 % to a frame in software (low 242 to 289 ms, medium 574 to 681 ms); the mirrors add 30 % (low) and 62 % (medium) to the frames that redraw them, one in three and one in two. On the software renderer a frame went from about 100 to 420 ms on low and 150 to 870 ms on medium, against the build before the street scene. That overstates pixel cost, but it is dearer. Script time per frame stays near 5 ms. Compare `?q=low`, `medium`, `high`
+- [ ] **Frame rate on a real GPU.** Never measured. Open `?bench` and read the table. The new light and snow made a software frame (960 x 540) go from 319 to 500 ms on low and from 668 to 2867 ms on medium.
+  Earlier numbers: Traffic and people add about 19 % to a frame in software (low 242 to 289 ms, medium 574 to 681 ms); the mirrors add 30 % (low) and 62 % (medium) to the frames that redraw them, one in three and one in two. On the software renderer a frame went from about 100 to 420 ms on low and 150 to 870 ms on medium, against the build before the street scene. That overstates pixel cost, but it is dearer. Script time per frame stays near 5 ms. Compare `?q=low`, `medium`, `high`
 - [ ] Handling feel, played by a person. Tuned by simulation up to now
-- [ ] Snowbank feel, played by a person
+- [ ] Feel of the moving snow, played by a person
+- [ ] Motion blur, mist and powder in motion. Checked in still pictures only
 - [ ] E36 sound, heard by a person. Tests check pitch and level only
 - [ ] E36 gearbox and clutch feel
 - [ ] Firefox and Safari
@@ -35,6 +37,14 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Snow moves as a mass: pushed, piled, pressed, slides (tests, pictures)
+- [x] Sky-photo light, soft shadows, mist with sun shafts, bloom, colour grade (pictures)
+- [x] Mirrors on wet road and ice: screen rays and a planar picture (pictures)
+- [x] Photo surfaces with normal maps (pictures)
+- [x] Instanced trees, shrubs and grass in snow (pictures)
+- [x] GPU powder, motion blur per object (still pictures)
+- [x] Winter clothes, new dashboard, M3 voice (pictures, level test)
+- [x] Smoother ramps at tunnels: 10 rough steps to 2 (street check)
 - [x] House walls from the map: material, colour and floor count where known (2 827 materials, 7 154 floor counts), after a similar neighbour for 6 710 more (tests, pictures)
 - [x] Roof colours of 14 046 houses measured in the orthophoto; clay tiles and sheet metal show where snow slides off
 - [x] Brick walls, church windows, windowless old stone (Linnahall, town wall towers), workshop windows, attic windows, rooms behind lit panes
@@ -84,8 +94,8 @@ A task moves to Completed only after a test or a look at the running game.
 - Two traffic cars may touch now and then, about one pair in 5 minutes with 40 cars
 - Traffic follows lane counts by rule, so some junctions have fewer lanes than real
 - People may cross anywhere up to 19 m wide, not only at zebras
-- Dust over a wet road shows faint stripes from the reflection pass
-- The seat view keeps the saloon cabin, also with the M3 coupe outside
+- Dust over a wet road showed faint stripes before the reflections were rewritten; not checked again
+- The seat view uses our own cabin, not the one of the downloaded M3
 - Snow on the glass is drawn only from the seat
 - Which car stands where, shelters, benches, chimneys, balconies and masts are placed by rule, not surveyed
 - Ground is drawn on a 4 m grid: retaining walls and steep cuts are softer than real
@@ -93,10 +103,12 @@ A task moves to Completed only after a test or a look at the running game.
 - About two thirds of streets have lane lines by rule, not measured. Photos show no paint under shade, cars and road works
 - 21 wall corners still have ground above the stated level (worst 4 m)
 - Signal places follow map nodes and the kerb. Pole types and phases are rules, not surveyed
-- 10 rough steps left, 8 on one lane by the Peterburi tee ramp (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
+- 2 rough steps left, both on Rohu (`ROAD_REPORT=out.json npx vitest run tests/roads.test.ts`)
 - Tunnels are open cuts
 - Footbridges are missing
 - About 130 service lanes end in a wall. Most are garage doors and loading bays; not checked one by one
+- Far fences shimmer in a fine pattern
+- Low quality has no smoothing, photo surfaces or mirrors on the road, and looks plainer
 - Trams, rails and crossings are drawn but have no function
 
 ## Research
