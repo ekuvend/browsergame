@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Traffic no longer locks up at big junctions: drivers let in who has waited long, and roll back when they stand nose to nose
+- Buses keep to streets where they fit past each other, and cars leave them the corner when they turn
+- Fixed: some drivers ran into a street end with no way on and stood there
 - New E36 cabin, built after photos: arched dash, centre stack turned to the driver with radio, trip computer and heating, sports seats and door panels in tan leather, three-spoke wheel, shifter, hand brake, pedals
 - White dials on black by day, amber at night; fuel and water gauges, odometer
 - You see the same seats and dash through the windows from outside

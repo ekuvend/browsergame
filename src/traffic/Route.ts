@@ -1,5 +1,5 @@
 import { WAY } from '../map/build/lanes';
-import type { Link, Node } from './LaneGraph';
+import { onward, turnInto, type Link, type Node } from './LaneGraph';
 
 /** Metres between two points of a route. */
 export const STEP = 1.5;
@@ -10,7 +10,7 @@ const PACE = [17.5, 13.6, 13.2, 12, 9.2, 7.5];
 const SIDEWAYS = 1.7;
 
 /** One way through a junction. `lane` is where it came from; `path` holds x, z along it once known. */
-export interface Crossing { node: Node; enter: number; leave: number; from: Link; to: Link; light: boolean; lane: number; path: number[] | null }
+export interface Crossing { node: Node; enter: number; leave: number; from: Link; to: Link; light: boolean; lane: number; path: number[] | null; /** The same for a long body. */ swept?: number[] }
 export interface Halt { at: number; phase: number }
 
 interface Offset { line: Float32Array; length: number }
@@ -77,15 +77,31 @@ function near(line: Float32Array, x: number, z: number, r: number): boolean {
   return false;
 }
 
-/** Signed angle from one street into the next; right is positive. */
-export function turnInto(a: Link, b: Link): number {
-  const p = a.line, q = b.line, n = p.length;
-  const ax = p[n - 3] - p[n - 6], az = p[n - 1] - p[n - 4], bx = q[3] - q[0], bz = q[5] - q[2];
-  return Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
-}
-
 /** Buses keep to streets of this rank or bigger. */
-export const BUS_RANK = 3;
+const BUS_RANK = 3;
+const roomy = new WeakMap<Link, boolean>();
+/** Big enough, and a bus fits past the others, also in the bends, where its front swings out. */
+export function forBus(l: Link): boolean {
+  if (l.rank > BUS_RANK) return false;
+  if (!l.back) return true;
+  let ok = roomy.get(l);
+  if (ok !== undefined) return ok;
+  const { line, length } = laneLine(l, l.lanes.length - 1), off = l.lanes[l.lanes.length - 1], on = (at: number) => {
+    let i = 3, run = 0, len = 0;
+    for (; i < line.length; i += 3, run += len) if (run + (len = Math.hypot(line[i] - line[i - 3], line[i + 2] - line[i - 1])) >= at || i + 3 >= line.length) break;
+    const k = len ? (at - run) / len : 0;
+    return [line[i - 3] + (line[i] - line[i - 3]) * k, line[i - 1] + (line[i + 2] - line[i - 1]) * k];
+  };
+  ok = off >= 1.43;
+  for (let s = 5; ok && s + 5 <= length; s += 2) {
+    const [ax, az] = on(s - 5), [bx, bz] = on(s), [cx, cz] = on(s + 5), ux = bx - ax, uz = bz - az, vx = cx - bx, vz = cz - bz;
+    // To the right the front swings out to the others, to the left the middle cuts in.
+    const bend = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz) / 5;
+    ok = off * 2 > 2.5 + (bend > 0 ? 13.6 : -4.4) * bend;
+  }
+  roomy.set(l, ok);
+  return ok;
+}
 
 /** Where a car is going: evenly spaced points along lanes and round corners. */
 export class Route {
@@ -162,14 +178,14 @@ export class Route {
 
   /** Picks a street, drives round the corner. False at the end of the loaded map. */
   private corner(): boolean {
-    const l = this.link, options = l.to.out.filter((o) => o !== l.back && !o.dead && Math.abs(turnInto(l, o)) < 2.5);
+    const l = this.link, options = onward(l).filter((o) => !o.dead);
     if (!options.length) return false;
     // Most people stay on the bigger street.
     const wrong = (a: number) => (a > 0.5 && this.lane > 0) || (a < -0.5 && this.lane < l.lanes.length - 1) ? 0.01 : 1;
     // Painted arrows bind where there is a choice.
     const painted = l.to.arms > 2 && options.length > 1 ? this.ways : 0, way = (a: number) => (a > 0.5 ? WAY.right : a < -0.5 ? WAY.left : WAY.ahead);
     const barred = (a: number) => (painted ? (painted & way(a) ? 1 : 0.0005) : wrong(a));
-    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * barred(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))) * (this.bus && o.rank > BUS_RANK ? 0.001 : 1));
+    const weight = options.map((o) => (Math.abs(turnInto(l, o)) < 0.5 ? 3 : 1) * barred(turnInto(l, o)) * 0.62 ** (o.rank - Math.min(...options.map((q) => q.rank))) * (this.bus && !forBus(o) ? 0.001 : 1));
     let roll = this.random() * weight.reduce((a, b) => a + b, 0), next = options[0];
     for (let i = 0; i < options.length; i++) if ((roll -= weight[i]) <= 0) { next = options[i]; break; }
 

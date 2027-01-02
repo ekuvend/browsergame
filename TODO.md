@@ -13,7 +13,7 @@ A task moves to Completed only after a test or a look at the running game.
 - [ ] Façades of single landmarks. Materials and colours are real where the map knows them; the windows are still made by rule
 - [ ] Signals: match real phases. 12 junction approaches still have no room for a pole
 - [ ] Liiva trains do not call at Kitseküla: the map has no platform on their track there
-- [ ] Traffic can lock up at a junction when three drivers wait for each other in a ring (seen at Nõmme, near -3070, 5635). It clears once you are 60 m away
+- [ ] The junction of many short pieces in Lasnamäe (near 5100, 770) can still lock while somebody watches: 2300 s lost by 40 cars in 32 minutes, 16 400 s before
 - [ ] Aegna island, and the roads just outside the town border
 - [ ] Models of clear origin and free licence for car and people, before going public (see CREDITS)
 - [ ] M3 gearbox: only the 3.15 final drive is confirmed by sources (see RESEARCH)
@@ -38,6 +38,7 @@ A task moves to Completed only after a test or a look at the running game.
 
 ## Completed
 
+- [x] Traffic finds its way out of locked junctions (six places, 4 throws of 8 minutes each: no lock left but in Lasnamäe; a test guards four of them)
 - [x] Freight trains round the town (tests: no two trains touch in half an hour, no car hit at any of 12 street crossings, 3 seeds; pictures)
 - [x] Cars do not stop between the rails (4 crossings, 48 runs)
 - [x] Raised platforms at 33 places; people wait there and board trains (3 tests over all trains and halts, pictures)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { LaneGraph } from '../src/traffic/LaneGraph';
-import { laneLine, Route, turnInto } from '../src/traffic/Route';
+import { LaneGraph, turnInto } from '../src/traffic/LaneGraph';
+import { laneLine, Route } from '../src/traffic/Route';
 import { loadChunk, manifest } from './helpers';
 
 const S = manifest.chunkSize, g = new LaneGraph();

@@ -175,6 +175,18 @@ place, so they are the same on each visit.
 A bus is a driver like the others with a longer wheelbase. It keeps to main streets and the nearside lane, and calls at
 `bus_stop` signs on its right. Every driver carries its own size, so trucks only need a body.
 
+### Right of way without locks
+
+A driver books a crossing before it drives in, and nobody books one that conflicts. Big junctions are many small ones in a
+row, so four rules keep them from locking (`Traffic.decide`, `free`, `untangle`; `tests/jams.test.ts`):
+
+- Bookings are given back by who stands behind somebody, or waits for an earlier crossing.
+- The booking of a driver who stands in the queue behind me does not stop me.
+- Who has waited 18 s is let in by all who can still brake and are not in the junction yet.
+- A ring of drivers nose to tail is found once a second. The one with the shortest queue behind it rolls back.
+
+Ways of buses are compared with all their body sweeps over (`swept`). `forBus` keeps them out of streets where two cannot pass.
+
 ### Changing lanes
 
 A route is a fixed line, so a driver who moves over gets a new route in the other lane. `swap` holds how far the car still

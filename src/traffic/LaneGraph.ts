@@ -28,6 +28,16 @@ export interface Link {
   dead: boolean;
 }
 
+/** Signed angle from one street into the next; right is positive. */
+export function turnInto(a: Link, b: Link): number {
+  const p = a.line, q = b.line, n = p.length;
+  const ax = p[n - 3] - p[n - 6], az = p[n - 1] - p[n - 4], bx = q[3] - q[0], bz = q[5] - q[2];
+  return Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
+}
+
+/** Streets a car can take at the end of this one without turning on the spot. */
+export const onward = (l: Link): Link[] => l.to.out.filter((o) => o !== l.back && Math.abs(turnInto(l, o)) < 2.5);
+
 export interface Node { x: number; z: number; out: Link[]; into: Link[]; /** streets that meet here */ arms: number }
 
 const LANE = 3.1;
@@ -172,7 +182,7 @@ export class LaneGraph {
     for (let again = true; again; ) {
       again = false;
       for (const l of links) {
-        if (l.dead || l.to.out.some((o) => o !== l.back && !o.dead) || (l.to.out.every((o) => o === l.back) && l.to.arms < 2 && open(l.to.x, l.to.z))) continue;
+        if (l.dead || onward(l).some((o) => !o.dead) || (l.to.out.every((o) => o === l.back) && l.to.arms < 2 && open(l.to.x, l.to.z))) continue;
         l.dead = again = true;
       }
     }
